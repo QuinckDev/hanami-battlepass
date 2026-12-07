@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="1.4.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="1.5.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -92,7 +92,6 @@ def resolve_expires_at(duration_preset: str, custom_expires_at: str | None) -> s
             raise HTTPException(status_code=400, detail="Укажите точную дату и время окончания задания")
         raw = custom_expires_at.strip()
         try:
-            # Handle datetime-local format (YYYY-MM-DDTHH:MM) assuming MSK if no timezone offset is attached
             dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=MSK_TZ)
