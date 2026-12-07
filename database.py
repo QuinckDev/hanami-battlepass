@@ -53,6 +53,47 @@ async def get_db() -> aiosqlite.Connection:
 async def init_db() -> None:
     db = await get_db()
     try:
+        # Migrate legacy users table (owner/admin -> administrator/curator) if it exists
+        schema_cur = await db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users';"
+        )
+        schema_row = await schema_cur.fetchone()
+        if schema_row and schema_row["sql"] and "'owner'" in schema_row["sql"]:
+            await db.execute("PRAGMA foreign_keys = OFF;")
+            await db.executescript(
+                """
+                CREATE TABLE users_new (
+                    discord_id TEXT PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    global_name TEXT,
+                    avatar_url TEXT,
+                    role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('administrator', 'curator', 'moderator')),
+                    xp INTEGER NOT NULL DEFAULT 0,
+                    claimed_tiers TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    last_login TEXT NOT NULL
+                );
+
+                INSERT INTO users_new (
+                    discord_id, username, global_name, avatar_url,
+                    role, xp, claimed_tiers, created_at, last_login
+                )
+                SELECT
+                    discord_id, username, global_name, avatar_url,
+                    CASE role
+                        WHEN 'owner' THEN 'administrator'
+                        WHEN 'admin' THEN 'curator'
+                        ELSE role
+                    END,
+                    xp, claimed_tiers, created_at, last_login
+                FROM users;
+
+                DROP TABLE users;
+                ALTER TABLE users_new RENAME TO users;
+                """
+            )
+            await db.execute("PRAGMA foreign_keys = ON;")
+
         await db.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -60,7 +101,7 @@ async def init_db() -> None:
                 username TEXT NOT NULL,
                 global_name TEXT,
                 avatar_url TEXT,
-                role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('owner', 'admin', 'moderator')),
+                role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('administrator', 'curator', 'moderator')),
                 xp INTEGER NOT NULL DEFAULT 0,
                 claimed_tiers TEXT NOT NULL DEFAULT '[]',
                 created_at TEXT NOT NULL,

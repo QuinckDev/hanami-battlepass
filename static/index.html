@@ -38,9 +38,9 @@
         <div id="dev-login-section" class="dev-box hidden">
           <div class="dev-box-label">Режим разработки (DEV_MODE=true) — быстрый тест ролей</div>
           <div class="dev-grid">
-            <button class="btn btn-ghost btn-sm" onclick="devLogin('owner')">👑 Владелец</button>
-            <button class="btn btn-ghost btn-sm" onclick="devLogin('admin')">🛡️ Админ</button>
-            <button class="btn btn-ghost btn-sm" onclick="devLogin('moderator')">❄️ Модер</button>
+            <button class="btn btn-ghost btn-sm" onclick="devLogin('administrator')">👑 Administrator</button>
+            <button class="btn btn-ghost btn-sm" onclick="devLogin('curator')">🛡️ Curator</button>
+            <button class="btn btn-ghost btn-sm" onclick="devLogin('moderator')">❄️ Moderator</button>
           </div>
         </div>
       </div>
@@ -144,7 +144,7 @@
         </div>
       </section>
 
-      <!-- TAB 3: ADMIN PANEL -->
+      <!-- TAB 3: CURATOR & ADMINISTRATOR PANEL -->
       <section id="tab-admin" class="hidden">
         <div class="split-grid">
           <div class="panel">
@@ -223,15 +223,15 @@
         </div>
       </section>
 
-      <!-- TAB 4: OWNER PANEL -->
+      <!-- TAB 4: ADMINISTRATOR PANEL -->
       <section id="tab-owner" class="hidden">
         <div class="split-grid">
           <div>
             <div class="panel">
-              <div class="section-title">👑 Выдать или снять права Админа</div>
+              <div class="section-title">👑 Выдать или снять права Curator</div>
               <p class="muted" style="margin-bottom:14px;">
                 Укажи числовой <strong>Discord ID</strong> человека. Даже если он ещё ни разу не заходил на сайт,
-                система запомнит его ID и выдаст права проверяющего сразу при входе через Discord.
+                система запомнит его ID и выдаст права проверяющего (Curator) сразу при входе через Discord.
               </p>
               <form onsubmit="assignRole(event)">
                 <div class="form-group">
@@ -245,8 +245,8 @@
                 <div class="form-group">
                   <label>Роль в системе</label>
                   <select id="role-select">
-                    <option value="admin">🛡️ Админ (проверка отчётов + настройка наград и заданий)</option>
-                    <option value="moderator">❄️ Модератор (выполнение заданий)</option>
+                    <option value="curator">🛡️ Curator (проверка отчётов + настройка наград и заданий)</option>
+                    <option value="moderator">❄️ Moderator (выполнение заданий)</option>
                   </select>
                 </div>
                 <button type="submit" class="btn btn-primary" style="width:100%;">Сохранить права</button>
@@ -314,7 +314,7 @@
     </div>
   </div>
 
-  <!-- EDIT TASK MODAL (ADMIN & OWNER) -->
+  <!-- EDIT TASK MODAL (CURATOR & ADMINISTRATOR) -->
   <div id="edit-task-modal" class="modal-backdrop">
     <div class="modal-box">
       <div class="section-title" style="margin-bottom:14px;">✏️ Редактировать задание</div>
@@ -384,7 +384,7 @@
     </div>
   </div>
 
-  <!-- ADD / EDIT REWARD TIER MODAL (ADMIN & OWNER) -->
+  <!-- ADD / EDIT REWARD TIER MODAL (CURATOR & ADMINISTRATOR) -->
   <div id="reward-modal" class="modal-backdrop">
     <div class="modal-box">
       <div id="reward-modal-heading" class="section-title" style="margin-bottom:14px;">🎁 Добавить уровень Баттл-пасса</div>

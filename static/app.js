@@ -13,9 +13,11 @@ const CAT_LABELS = {
 };
 
 const ROLE_LABELS = {
-  owner: '👑 Владелец',
-  admin: '🛡️ Админ',
-  moderator: '❄️ Модератор',
+  administrator: '👑 Administrator',
+  curator: '🛡️ Curator',
+  moderator: '❄️ Moderator',
+  owner: '👑 Administrator',
+  admin: '🛡️ Curator',
 };
 
 function showToast(msg, type = 'info') {
@@ -167,11 +169,11 @@ function renderAll() {
   roleBadge.className = `role-badge role-${user.role}`;
 
   // Role-based tab visibility
-  const isAdmin = user.role === 'admin' || user.role === 'owner';
-  const isOwner = user.role === 'owner';
-  document.getElementById('tab-btn-admin').classList.toggle('hidden', !isAdmin);
-  document.getElementById('tab-btn-owner').classList.toggle('hidden', !isOwner);
-  document.getElementById('rewards-admin-hint').classList.toggle('hidden', !isAdmin);
+  const isCuratorOrAdmin = user.role === 'curator' || user.role === 'administrator' || user.role === 'admin' || user.role === 'owner';
+  const isAdministrator = user.role === 'administrator' || user.role === 'owner';
+  document.getElementById('tab-btn-admin').classList.toggle('hidden', !isCuratorOrAdmin);
+  document.getElementById('tab-btn-owner').classList.toggle('hidden', !isAdministrator);
+  document.getElementById('rewards-admin-hint').classList.toggle('hidden', !isCuratorOrAdmin);
 
   // Dynamic Battle Pass Progress
   document.getElementById('bp-level').textContent = user.level;
@@ -217,7 +219,7 @@ function renderAll() {
         actionHtml = `<button class="btn btn-sakura btn-sm" onclick="claimReward(${r.tier})">Забрать награду</button>`;
       }
 
-      const adminCornerHtml = isAdmin
+      const adminCornerHtml = isCuratorOrAdmin
         ? `
           <div class="tier-admin-corner">
             <button type="button" class="icon-ctrl-btn" title="Редактировать приз и цену" onclick="openEditRewardModal(${r.tier})">✏️</button>
@@ -226,7 +228,7 @@ function renderAll() {
         `
         : '';
 
-      const reorderBarHtml = isAdmin
+      const reorderBarHtml = isCuratorOrAdmin
         ? `
           <div class="tier-reorder-bar">
             <button type="button" class="icon-ctrl-btn" title="Поменять с предыдущим уровнем" ${idx === 0 ? 'disabled' : ''} onclick="swapRewards(${r.tier}, ${sortedRewards[idx - 1]?.tier || r.tier})">◀</button>
@@ -236,12 +238,12 @@ function renderAll() {
         `
         : '';
 
-      const dragAttrs = isAdmin
+      const dragAttrs = isCuratorOrAdmin
         ? `draggable="true" ondragstart="onTierDragStart(event, ${r.tier})" ondragover="onTierDragOver(event)" ondragleave="onTierDragLeave(event)" ondrop="onTierDrop(event, ${r.tier})" ondragend="onTierDragEnd(event)"`
         : '';
 
       return `
-        <div class="tier-card ${unlocked ? 'unlocked' : ''} ${claimed ? 'claimed' : ''} ${r.is_premium ? 'premium' : ''} ${isAdmin ? 'admin-editable' : ''}" ${dragAttrs}>
+        <div class="tier-card ${unlocked ? 'unlocked' : ''} ${claimed ? 'claimed' : ''} ${r.is_premium ? 'premium' : ''} ${isCuratorOrAdmin ? 'admin-editable' : ''}" ${dragAttrs}>
           ${adminCornerHtml}
           <div>
             <div class="tier-top">
@@ -261,7 +263,7 @@ function renderAll() {
     })
     .join('');
 
-  const addSquareHtml = isAdmin
+  const addSquareHtml = isCuratorOrAdmin
     ? `
       <div class="add-tier-card" onclick="openAddRewardModal()" title="Добавить следующий уровень Баттл-пасса">
         <div class="add-tier-plus">+</div>
@@ -284,7 +286,7 @@ function renderAll() {
           <img src="${item.avatar_url}" class="avatar-img" style="width:32px;height:32px;" />
           <div>
             <strong>${escapeHtml(item.global_name || item.username)}</strong>
-            <span class="role-badge role-${item.role}" style="margin-left:6px;">${item.role}</span>
+            <span class="role-badge role-${item.role}" style="margin-left:6px;">${ROLE_LABELS[item.role] || item.role}</span>
           </div>
         </div>
         <div>
@@ -325,7 +327,7 @@ function renderAll() {
       .join('');
   }
 
-  // Admin & Owner data
+  // Curator & Administrator data
   if (admin) {
     const pending = admin.submissions.filter((s) => s.status === 'pending');
     const counter = document.getElementById('pending-counter');
@@ -395,8 +397,8 @@ function renderAll() {
       })
       .join('');
 
-    // Owner lists
-    if (isOwner) {
+    // Administrator lists
+    if (isAdministrator) {
       document.getElementById('owner-users-list').innerHTML = admin.users
         .map(
           (u) => `
@@ -431,7 +433,7 @@ function renderAll() {
 }
 
 // ==========================================
-// REWARDS TRACK ADMIN ACTIONS (+, Edit, Delete, Swap / Drag)
+// REWARDS TRACK CURATOR / ADMINISTRATOR ACTIONS
 // ==========================================
 
 function pickRewardEmoji(emoji) {

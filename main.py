@@ -12,12 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from auth import (
+    ROLE_DISPLAY,
     build_discord_avatar,
     get_current_user,
     is_dev_mode,
     is_oauth_configured,
-    require_admin,
-    require_owner,
+    normalize_role,
+    require_administrator,
+    require_curator,
     router as auth_router,
 )
 from database import (
@@ -40,7 +42,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="1.5.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="1.6.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -61,7 +63,7 @@ def serialize_user(row: dict, rewards: list[dict]) -> dict:
         "username": row["username"],
         "global_name": row["global_name"] or row["username"],
         "avatar_url": row["avatar_url"],
-        "role": row["role"],
+        "role": normalize_role(row.get("role")),
         "xp": xp,
         "level": level,
         "claimed_tiers": claimed,
@@ -196,7 +198,7 @@ async def get_public_config():
 async def get_state(user: dict = Depends(get_current_user)):
     db = await get_db()
     try:
-        if user["role"] in ("admin", "owner"):
+        if user["role"] in ("curator", "administrator"):
             t_cur = await db.execute("SELECT * FROM tasks ORDER BY is_active DESC, is_daily DESC, id DESC")
         else:
             t_cur = await db.execute("SELECT * FROM tasks WHERE is_active = 1 ORDER BY is_daily DESC, id DESC")
@@ -212,6 +214,7 @@ async def get_state(user: dict = Depends(get_current_user)):
         leaderboard = []
         for r in await lb_cur.fetchall():
             item = dict(r)
+            item["role"] = normalize_role(item.get("role"))
             item["level"] = compute_level_from_rewards(int(item["xp"]), rewards)
             leaderboard.append(item)
 
@@ -227,8 +230,8 @@ async def get_state(user: dict = Depends(get_current_user)):
         )
         my_submissions = [dict(r) for r in await my_sub_cur.fetchall()]
 
-        admin_data = None
-        if user["role"] in ("admin", "owner"):
+        curator_data = None
+        if user["role"] in ("curator", "administrator"):
             all_sub_cur = await db.execute(
                 """
                 SELECT s.*,
@@ -247,13 +250,22 @@ async def get_state(user: dict = Depends(get_current_user)):
             )
             all_submissions = [dict(r) for r in await all_sub_cur.fetchall()]
 
-            users_cur = await db.execute("SELECT * FROM users ORDER BY role DESC, xp DESC")
+            users_cur = await db.execute(
+                """
+                SELECT * FROM users
+                ORDER BY CASE role
+                    WHEN 'administrator' THEN 0
+                    WHEN 'curator' THEN 1
+                    ELSE 2
+                END, xp DESC
+                """
+            )
             all_users = [serialize_user(dict(r), rewards) for r in await users_cur.fetchall()]
 
             logs_cur = await db.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 40")
             audit_logs = [dict(r) for r in await logs_cur.fetchall()]
 
-            admin_data = {
+            curator_data = {
                 "submissions": all_submissions,
                 "users": all_users,
                 "audit_logs": audit_logs,
@@ -265,7 +277,7 @@ async def get_state(user: dict = Depends(get_current_user)):
             "rewards": rewards,
             "leaderboard": leaderboard,
             "my_submissions": my_submissions,
-            "admin": admin_data,
+            "admin": curator_data,
         }
     finally:
         await db.close()
@@ -360,7 +372,7 @@ async def claim_reward(tier: int, user: dict = Depends(get_current_user)):
 
 
 # ==========================================
-# ADMIN & OWNER ENDPOINTS
+# CURATOR & ADMINISTRATOR ENDPOINTS
 # ==========================================
 
 
@@ -370,7 +382,7 @@ class ReviewSubmissionRequest(BaseModel):
 
 
 @app.post("/api/admin/submissions/{sub_id}/review")
-async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, admin: dict = Depends(require_admin)):
+async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, curator: dict = Depends(require_curator)):
     db = await get_db()
     try:
         s_cur = await db.execute(
@@ -396,7 +408,7 @@ async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, admin
             SET status = ?, reviewer_discord_id = ?, review_note = ?, reviewed_at = ?
             WHERE id = ?
             """,
-            (new_status, admin["discord_id"], payload.review_note.strip(), now, sub_id),
+            (new_status, curator["discord_id"], payload.review_note.strip(), now, sub_id),
         )
 
         if new_status == "approved":
@@ -406,20 +418,20 @@ async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, admin
             )
             await log_audit(
                 db,
-                admin["discord_id"],
+                curator["discord_id"],
                 "SUBMISSION_APPROVED",
                 f"Одобрена заявка #{sub_id} для {sub['user_discord_id']} (+{sub['task_reward']} 🌸 за «{sub['task_title']}»)",
             )
             await send_discord_webhook(
                 "✅ Заявка одобрена!",
                 f"<@{sub['user_discord_id']}> получил **+{sub['task_reward']} 🌸** за задание «{sub['task_title']}».\n"
-                f"**Проверил:** <@{admin['discord_id']}>",
+                f"**Проверил:** <@{curator['discord_id']}>",
                 color=0x38E59A,
             )
         else:
             await log_audit(
                 db,
-                admin["discord_id"],
+                curator["discord_id"],
                 "SUBMISSION_REJECTED",
                 f"Отклонена заявка #{sub_id} для {sub['user_discord_id']} («{sub['task_title']}»)",
             )
@@ -427,7 +439,7 @@ async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, admin
                 "❌ Заявка отклонена",
                 f"Заявка <@{sub['user_discord_id']}> по заданию «{sub['task_title']}» отклонена.\n"
                 f"**Причина:** {payload.review_note.strip() or 'Не указана'}\n"
-                f"**Проверил:** <@{admin['discord_id']}>",
+                f"**Проверил:** <@{curator['discord_id']}>",
                 color=0xFF5C77,
             )
 
@@ -449,7 +461,7 @@ class TaskPayload(BaseModel):
 
 
 @app.post("/api/admin/tasks")
-async def create_task(payload: TaskPayload, admin: dict = Depends(require_admin)):
+async def create_task(payload: TaskPayload, curator: dict = Depends(require_curator)):
     db = await get_db()
     try:
         now = utcnow_iso()
@@ -475,7 +487,7 @@ async def create_task(payload: TaskPayload, admin: dict = Depends(require_admin)
                 payload.max_slots,
                 is_daily,
                 expires_at,
-                admin["discord_id"],
+                curator["discord_id"],
                 now,
             ),
         )
@@ -491,7 +503,7 @@ async def create_task(payload: TaskPayload, admin: dict = Depends(require_admin)
 
         await log_audit(
             db,
-            admin["discord_id"],
+            curator["discord_id"],
             "TASK_CREATED",
             f"Добавлено задание «{payload.title.strip()}» (+{payload.reward} 🌸){extra_str}",
         )
@@ -509,7 +521,7 @@ async def create_task(payload: TaskPayload, admin: dict = Depends(require_admin)
 
 
 @app.put("/api/admin/tasks/{task_id}")
-async def update_task(task_id: int, payload: TaskPayload, admin: dict = Depends(require_admin)):
+async def update_task(task_id: int, payload: TaskPayload, curator: dict = Depends(require_curator)):
     db = await get_db()
     try:
         cur = await db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
@@ -545,7 +557,7 @@ async def update_task(task_id: int, payload: TaskPayload, admin: dict = Depends(
         )
         await log_audit(
             db,
-            admin["discord_id"],
+            curator["discord_id"],
             "TASK_UPDATED",
             f"Обновлено задание #{task_id} «{payload.title.strip()}»",
         )
@@ -556,7 +568,7 @@ async def update_task(task_id: int, payload: TaskPayload, admin: dict = Depends(
 
 
 @app.patch("/api/admin/tasks/{task_id}/toggle")
-async def toggle_task(task_id: int, admin: dict = Depends(require_admin)):
+async def toggle_task(task_id: int, curator: dict = Depends(require_curator)):
     db = await get_db()
     try:
         cur = await db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
@@ -567,7 +579,7 @@ async def toggle_task(task_id: int, admin: dict = Depends(require_admin)):
         await db.execute("UPDATE tasks SET is_active = ? WHERE id = ?", (new_active, task_id))
         await log_audit(
             db,
-            admin["discord_id"],
+            curator["discord_id"],
             "TASK_TOGGLED",
             f"Задание «{task['title']}» {'активировано' if new_active else 'скрыто'}",
         )
@@ -578,7 +590,7 @@ async def toggle_task(task_id: int, admin: dict = Depends(require_admin)):
 
 
 # ==========================================
-# BATTLE PASS REWARDS MANAGEMENT (ADMIN & OWNER)
+# BATTLE PASS REWARDS MANAGEMENT (CURATOR & ADMINISTRATOR)
 # ==========================================
 
 
@@ -591,7 +603,7 @@ class RewardPayload(BaseModel):
 
 
 @app.post("/api/admin/rewards")
-async def add_reward_tier(payload: RewardPayload, admin: dict = Depends(require_admin)):
+async def add_reward_tier(payload: RewardPayload, curator: dict = Depends(require_curator)):
     db = await get_db()
     try:
         cur = await db.execute("SELECT COALESCE(MAX(tier), 0) AS max_tier FROM rewards")
@@ -614,7 +626,7 @@ async def add_reward_tier(payload: RewardPayload, admin: dict = Depends(require_
         )
         await log_audit(
             db,
-            admin["discord_id"],
+            curator["discord_id"],
             "REWARD_ADDED",
             f"Добавлен уровень {next_tier} («{payload.title.strip()}», цена: {payload.required_xp} 🌸)",
         )
@@ -625,7 +637,7 @@ async def add_reward_tier(payload: RewardPayload, admin: dict = Depends(require_
 
 
 @app.put("/api/admin/rewards/{tier}")
-async def update_reward_tier(tier: int, payload: RewardPayload, admin: dict = Depends(require_admin)):
+async def update_reward_tier(tier: int, payload: RewardPayload, curator: dict = Depends(require_curator)):
     db = await get_db()
     try:
         cur = await db.execute("SELECT * FROM rewards WHERE tier = ?", (tier,))
@@ -650,7 +662,7 @@ async def update_reward_tier(tier: int, payload: RewardPayload, admin: dict = De
         )
         await log_audit(
             db,
-            admin["discord_id"],
+            curator["discord_id"],
             "REWARD_UPDATED",
             f"Изменён уровень {tier}: «{payload.title.strip()}» ({payload.required_xp} 🌸)",
         )
@@ -661,7 +673,7 @@ async def update_reward_tier(tier: int, payload: RewardPayload, admin: dict = De
 
 
 @app.delete("/api/admin/rewards/{tier}")
-async def delete_reward_tier(tier: int, admin: dict = Depends(require_admin)):
+async def delete_reward_tier(tier: int, curator: dict = Depends(require_curator)):
     db = await get_db()
     try:
         cur = await db.execute("SELECT * FROM rewards WHERE tier = ?", (tier,))
@@ -694,7 +706,7 @@ async def delete_reward_tier(tier: int, admin: dict = Depends(require_admin)):
 
         await log_audit(
             db,
-            admin["discord_id"],
+            curator["discord_id"],
             "REWARD_DELETED",
             f"Удалён уровень {tier} («{target['title']}») с пересчётом порядковых номеров",
         )
@@ -710,7 +722,7 @@ class SwapRewardsRequest(BaseModel):
 
 
 @app.post("/api/admin/rewards/swap")
-async def swap_reward_tiers(payload: SwapRewardsRequest, admin: dict = Depends(require_admin)):
+async def swap_reward_tiers(payload: SwapRewardsRequest, curator: dict = Depends(require_curator)):
     if payload.tier_a == payload.tier_b:
         return {"ok": True}
 
@@ -743,7 +755,7 @@ async def swap_reward_tiers(payload: SwapRewardsRequest, admin: dict = Depends(r
 
         await log_audit(
             db,
-            admin["discord_id"],
+            curator["discord_id"],
             "REWARDS_SWAPPED",
             f"Поменяны местами награды уровней {payload.tier_a} («{row_a['title']}») и {payload.tier_b} («{row_b['title']}»)",
         )
@@ -754,20 +766,24 @@ async def swap_reward_tiers(payload: SwapRewardsRequest, admin: dict = Depends(r
 
 
 # ==========================================
-# OWNER-ONLY ENDPOINTS
+# ADMINISTRATOR-ONLY ENDPOINTS
 # ==========================================
 
 
 class AssignRoleRequest(BaseModel):
     discord_id: str = Field(..., min_length=5, max_length=32, pattern="^[0-9]+$")
-    role: str = Field(..., pattern="^(admin|moderator)$")
+    role: str = Field(..., pattern="^(curator|admin|moderator)$")
     display_name: str = Field(default="", max_length=64)
 
 
 @app.post("/api/owner/roles")
-async def assign_role(payload: AssignRoleRequest, owner: dict = Depends(require_owner)):
-    if payload.discord_id == owner["discord_id"]:
-        raise HTTPException(status_code=400, detail="Нельзя изменить собственную роль Владельца")
+async def assign_role(payload: AssignRoleRequest, administrator: dict = Depends(require_administrator)):
+    if payload.discord_id == administrator["discord_id"]:
+        raise HTTPException(status_code=400, detail="Нельзя изменить собственную роль Administrator")
+
+    target_role = normalize_role(payload.role)
+    if target_role == "administrator":
+        raise HTTPException(status_code=400, detail="Нельзя назначить роль Administrator через форму")
 
     db = await get_db()
     try:
@@ -776,9 +792,9 @@ async def assign_role(payload: AssignRoleRequest, owner: dict = Depends(require_
         now = utcnow_iso()
 
         if target:
-            if target["role"] == "owner":
-                raise HTTPException(status_code=400, detail="Нельзя понизить другого Владельца")
-            await db.execute("UPDATE users SET role = ? WHERE discord_id = ?", (payload.role, payload.discord_id))
+            if normalize_role(target["role"]) == "administrator":
+                raise HTTPException(status_code=400, detail="Нельзя понизить другого Administrator")
+            await db.execute("UPDATE users SET role = ? WHERE discord_id = ?", (target_role, payload.discord_id))
             target_name = target["global_name"] or target["username"]
         else:
             target_name = payload.display_name.strip() or f"User_{payload.discord_id[-4:]}"
@@ -788,20 +804,21 @@ async def assign_role(payload: AssignRoleRequest, owner: dict = Depends(require_
                 INSERT INTO users (discord_id, username, global_name, avatar_url, role, xp, claimed_tiers, created_at, last_login)
                 VALUES (?, ?, ?, ?, ?, 0, '[]', ?, ?)
                 """,
-                (payload.discord_id, target_name, target_name, avatar_url, payload.role, now, now),
+                (payload.discord_id, target_name, target_name, avatar_url, target_role, now, now),
             )
 
+        role_label = ROLE_DISPLAY.get(target_role, target_role)
         await log_audit(
             db,
-            owner["discord_id"],
+            administrator["discord_id"],
             "ROLE_CHANGED",
-            f"Пользователю {target_name} ({payload.discord_id}) назначена роль: {payload.role.upper()}",
+            f"Пользователю {target_name} ({payload.discord_id}) назначена роль: {role_label}",
         )
         await db.commit()
 
         await send_discord_webhook(
             "👑 Изменение прав доступа",
-            f"Владелец <@{owner['discord_id']}> назначил <@{payload.discord_id}> (`{target_name}`) роль **{payload.role.upper()}**.",
+            f"Administrator <@{administrator['discord_id']}> назначил <@{payload.discord_id}> (`{target_name}`) роль **{role_label}**.",
             color=0xFF4D94,
         )
         return {"ok": True}
@@ -812,11 +829,11 @@ async def assign_role(payload: AssignRoleRequest, owner: dict = Depends(require_
 class AdjustXpRequest(BaseModel):
     discord_id: str = Field(..., min_length=5, max_length=32, pattern="^[0-9]+$")
     delta: int = Field(..., ge=-5000, le=5000)
-    reason: str = Field(default="Ручная корректировка владельцем", max_length=200)
+    reason: str = Field(default="Ручная корректировка Administrator", max_length=200)
 
 
 @app.post("/api/owner/adjust-xp")
-async def adjust_xp(payload: AdjustXpRequest, owner: dict = Depends(require_owner)):
+async def adjust_xp(payload: AdjustXpRequest, administrator: dict = Depends(require_administrator)):
     db = await get_db()
     try:
         cur = await db.execute("SELECT * FROM users WHERE discord_id = ?", (payload.discord_id,))
@@ -829,7 +846,7 @@ async def adjust_xp(payload: AdjustXpRequest, owner: dict = Depends(require_owne
         sign = "+" if payload.delta >= 0 else ""
         await log_audit(
             db,
-            owner["discord_id"],
+            administrator["discord_id"],
             "XP_ADJUSTED",
             f"{sign}{payload.delta} 🌸 для {target['global_name']} ({payload.discord_id}). Причина: {payload.reason}",
         )

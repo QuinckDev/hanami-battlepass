@@ -16,6 +16,28 @@ SESSION_COOKIE = "hanami_bp_session"
 OAUTH_STATE_COOKIE = "hanami_oauth_state"
 SESSION_MAX_AGE = 60 * 60 * 24 * 14  # 14 days
 
+ROLE_DISPLAY = {
+    "administrator": "Administrator",
+    "curator": "Curator",
+    "moderator": "Moderator",
+}
+
+
+def normalize_role(role: str | None) -> str:
+    val = (role or "moderator").strip().lower()
+    if val in ("owner", "administrator"):
+        return "administrator"
+    if val in ("admin", "curator"):
+        return "curator"
+    return "moderator"
+
+
+def get_administrator_discord_id() -> str:
+    return (
+        os.getenv("ADMINISTRATOR_DISCORD_ID", "").strip()
+        or os.getenv("OWNER_DISCORD_ID", "").strip()
+    )
+
 
 def get_serializer() -> URLSafeTimedSerializer:
     secret = os.getenv("SESSION_SECRET", "dev-insecure-secret-change-me")
@@ -63,7 +85,7 @@ async def upsert_discord_user(
     avatar_url: str,
     forced_role: str | None = None,
 ) -> dict:
-    owner_id = os.getenv("OWNER_DISCORD_ID", "").strip()
+    admin_id = get_administrator_discord_id()
     now = utcnow_iso()
     db = await get_db()
     try:
@@ -71,11 +93,11 @@ async def upsert_discord_user(
         existing = await cur.fetchone()
 
         if existing:
-            role = existing["role"]
-            if owner_id and discord_id == owner_id:
-                role = "owner"
+            role = normalize_role(existing["role"])
+            if admin_id and discord_id == admin_id:
+                role = "administrator"
             elif forced_role:
-                role = forced_role
+                role = normalize_role(forced_role)
 
             await db.execute(
                 """
@@ -87,13 +109,13 @@ async def upsert_discord_user(
             )
         else:
             if forced_role:
-                role = forced_role
-            elif owner_id and discord_id == owner_id:
-                role = "owner"
+                role = normalize_role(forced_role)
+            elif admin_id and discord_id == admin_id:
+                role = "administrator"
             else:
                 cnt_cur = await db.execute("SELECT COUNT(*) AS cnt FROM users")
                 cnt_row = await cnt_cur.fetchone()
-                role = "owner" if (not owner_id and cnt_row["cnt"] == 0) else "moderator"
+                role = "administrator" if (not admin_id and cnt_row["cnt"] == 0) else "moderator"
 
             await db.execute(
                 """
@@ -102,12 +124,15 @@ async def upsert_discord_user(
                 """,
                 (discord_id, username, global_name or username, avatar_url, role, now, now),
             )
-            await log_audit(db, discord_id, "USER_JOINED", f"Первый вход пользователя {username} (роль: {role})")
+            role_label = ROLE_DISPLAY.get(role, role)
+            await log_audit(db, discord_id, "USER_JOINED", f"Первый вход пользователя {username} (роль: {role_label})")
 
         await db.commit()
         cur = await db.execute("SELECT * FROM users WHERE discord_id = ?", (discord_id,))
         row = await cur.fetchone()
-        return dict(row)
+        user_dict = dict(row)
+        user_dict["role"] = normalize_role(user_dict.get("role"))
+        return user_dict
     finally:
         await db.close()
 
@@ -128,20 +153,25 @@ async def get_current_user(request: Request) -> dict:
         user = await cur.fetchone()
         if not user:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пользователь не найден")
-        return dict(user)
+        user_dict = dict(user)
+        user_dict["role"] = normalize_role(user_dict.get("role"))
+        return user_dict
     finally:
         await db.close()
 
 
-async def require_admin(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] not in ("admin", "owner"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Недостаточно прав (нужен Админ или Владелец)")
+async def require_curator(user: dict = Depends(get_current_user)) -> dict:
+    if user["role"] not in ("curator", "administrator"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав (нужен Curator или Administrator)",
+        )
     return user
 
 
-async def require_owner(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] != "owner":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Доступно только Владельцу сервера")
+async def require_administrator(user: dict = Depends(get_current_user)) -> dict:
+    if user["role"] != "administrator":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Доступно только Administrator")
     return user
 
 
@@ -150,7 +180,7 @@ async def discord_login():
     if not is_oauth_configured():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Discord OAuth2 не настроен в .env (заполни DISCORD_CLIENT_ID и DISCORD_CLIENT_SECRET)",
+            detail="Discord OAuth2 не настроен в переменных окружения (заполни DISCORD_CLIENT_ID и DISCORD_CLIENT_SECRET)",
         )
     state = secrets.token_urlsafe(24)
     params = {
@@ -210,9 +240,10 @@ async def discord_callback(request: Request, code: str | None = None, state: str
     avatar_url = build_discord_avatar(discord_id, profile.get("avatar"))
 
     user = await upsert_discord_user(discord_id, username, global_name, avatar_url)
+    role_label = ROLE_DISPLAY.get(user["role"], user["role"])
     await send_discord_webhook(
         "🔐 Вход в панель Баттл-пасса",
-        f"**{user['global_name']}** (`{user['username']}`, ID: `{discord_id}`) авторизовался с ролью **{user['role'].upper()}**.",
+        f"**{user['global_name']}** (`{user['username']}`, ID: `{discord_id}`) авторизовался с ролью **{role_label}**.",
         color=0x00D2FF,
     )
 
@@ -223,7 +254,7 @@ async def discord_callback(request: Request, code: str | None = None, state: str
 
 
 class DevLoginRequest(BaseModel):
-    role: str = "owner"
+    role: str = "administrator"
 
 
 @router.post("/dev-login")
@@ -231,15 +262,16 @@ async def dev_login(payload: DevLoginRequest, response: Response):
     if not is_dev_mode():
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="DEV_MODE отключён")
 
+    norm = normalize_role(payload.role)
     presets = {
-        "owner": ("100000000000000001", "hanami_owner", "HanamiOwner", "owner"),
-        "admin": ("100000000000000002", "aoi_curator", "Aoi_Curator", "admin"),
+        "administrator": ("100000000000000001", "hanami_admin", "Hanami_Administrator", "administrator"),
+        "curator": ("100000000000000002", "aoi_curator", "Aoi_Curator", "curator"),
         "moderator": ("100000000000000003", "ren_mod", "Ren_Moderator", "moderator"),
     }
-    if payload.role not in presets:
+    if norm not in presets:
         raise HTTPException(status_code=400, detail="Неизвестная роль")
 
-    did, uname, gname, role = presets[payload.role]
+    did, uname, gname, role = presets[norm]
     avatar_url = build_discord_avatar(did, None)
     user = await upsert_discord_user(did, uname, gname, avatar_url, forced_role=role)
     set_session_cookie(response, did)

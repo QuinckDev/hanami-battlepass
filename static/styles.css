@@ -230,9 +230,21 @@ body {
   border-radius: 6px;
   letter-spacing: 0.05em;
 }
-.role-owner { background: rgba(255, 209, 102, 0.2); color: var(--gold); border: 1px solid rgba(255, 209, 102, 0.45); }
-.role-admin { background: rgba(255, 77, 148, 0.2); color: #ff85b8; border: 1px solid rgba(255, 77, 148, 0.45); }
-.role-moderator { background: rgba(0, 210, 255, 0.18); color: var(--cyan-soft); border: 1px solid rgba(0, 210, 255, 0.4); }
+.role-administrator, .role-owner {
+  background: rgba(255, 209, 102, 0.2);
+  color: var(--gold);
+  border: 1px solid rgba(255, 209, 102, 0.45);
+}
+.role-curator, .role-admin {
+  background: rgba(255, 77, 148, 0.2);
+  color: #ff85b8;
+  border: 1px solid rgba(255, 77, 148, 0.45);
+}
+.role-moderator {
+  background: rgba(0, 210, 255, 0.18);
+  color: var(--cyan-soft);
+  border: 1px solid rgba(0, 210, 255, 0.4);
+}
 
 /* Tabs */
 .nav-tabs {
@@ -327,7 +339,7 @@ body {
   transition: width 0.35s ease;
 }
 
-/* Reward Grid & Admin Tier Controls */
+/* Reward Grid & Curator Tier Controls */
 .bp-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
