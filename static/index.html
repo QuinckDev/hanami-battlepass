@@ -3,22 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MODERATION & CONTROL — HANAMI | Battle Pass</title>
+  <title>HANAMI Moderation — Battle Pass</title>
+  <link rel="icon" type="image/png" href="/static/server-icon.png" />
+  <link rel="shortcut icon" href="/static/favicon.ico" />
+  <link rel="apple-touch-icon" href="/static/server-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="bg-wallpaper" aria-hidden="true"></div>
   <canvas id="snow-canvas"></canvas>
 
   <div class="app-wrapper">
     <!-- LOGIN SCREEN -->
     <div id="login-screen" class="login-screen hidden">
       <div class="login-card">
-        <div class="sakura-emblem">🌸</div>
-        <div class="brand-title">MODERATION &amp; CONTROL</div>
-        <div class="brand-sub">HANAMI • STAFF BATTLE PASS</div>
+        <div class="sakura-emblem">
+          <img src="/static/server-icon.png" alt="HANAMI Server Icon" class="server-icon-img" />
+        </div>
+        <div class="brand-title">HANAMI MODERATION</div>
+        <div class="brand-sub">MODERATION &amp; CONTROL • STAFF BATTLE PASS</div>
         <p class="login-desc">
           Выполняй задания модерации, копи лепестки Сакуры и забирай награды сезона.
           Авторизация выполняется через твой аккаунт Discord.
@@ -49,9 +55,12 @@
     <!-- MAIN DASHBOARD -->
     <div id="main-app" class="hidden">
       <header class="hero-header">
-        <div>
-          <div class="brand-title" style="font-size:21px;">MODERATION &amp; CONTROL</div>
-          <div class="brand-sub" style="margin:2px 0 0;">HANAMI • ЗИМНИЙ СЕЗОН БАТТЛ-ПАССА</div>
+        <div class="header-brand-wrap">
+          <img src="/static/server-icon.png" alt="HANAMI Server Icon" class="header-server-icon" />
+          <div>
+            <div class="brand-title" style="font-size:21px;">HANAMI MODERATION</div>
+            <div class="brand-sub" style="margin:2px 0 0;">MODERATION &amp; CONTROL • ЗИМНИЙ СЕЗОН БАТТЛ-ПАССА</div>
+          </div>
         </div>
 
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -98,8 +107,8 @@
             <div id="bp-progress-fill" class="progress-fill" style="width:0%"></div>
           </div>
           <div style="display:flex;justify-content:space-between;margin-top:8px;flex-wrap:wrap;gap:8px;" class="muted">
-            <span id="bp-stage-text">Прогресс уровня</span>
-            <span id="bp-next-text">До следующего уровня: 0 🌸</span>
+            <span id="bp-stage-text">Уровни Баттл-пасса ещё не добавлены</span>
+            <span id="bp-next-text"></span>
           </div>
         </div>
 
@@ -107,7 +116,7 @@
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
             <div class="section-title" style="margin:0;">❄️ Лента наград сезона</div>
             <div id="rewards-admin-hint" class="muted hidden" style="font-size:12px;">
-              Режим редактора: меняй местами (◀ ▶ или перетаскиванием), редактируй (✏️), удаляй (✕) или жми <strong>+</strong> в конце
+              Режим редактора: меняй местами (◀ ▶ или перетаскиванием), редактируй (✏️), удаляй (✕) или жми <strong>+</strong>
             </div>
           </div>
           <div id="rewards-grid" class="bp-grid"></div>

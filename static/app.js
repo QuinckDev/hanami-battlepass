@@ -186,8 +186,8 @@ function renderAll() {
 
   if (!sortedRewards.length) {
     document.getElementById('bp-progress-fill').style.width = '0%';
-    document.getElementById('bp-stage-text').textContent = 'Награды сезона ещё не настроены';
-    document.getElementById('bp-next-text').textContent = '';
+    document.getElementById('bp-stage-text').textContent = 'Уровни Баттл-пасса ещё не добавлены в БД';
+    document.getElementById('bp-next-text').textContent = isCuratorOrAdmin ? 'Нажми «+» ниже, чтобы создать 1-й уровень' : 'Ожидаем настройку сезона';
   } else if (!nextTier) {
     document.getElementById('bp-progress-fill').style.width = '100%';
     document.getElementById('bp-stage-text').textContent = 'Все уровни сезона открыты!';
@@ -273,7 +273,26 @@ function renderAll() {
     `
     : '';
 
-  rewardsGrid.innerHTML = cardsHtml + addSquareHtml;
+  if (!sortedRewards.length) {
+    const emptyMsgHtml = isCuratorOrAdmin
+      ? `
+        <div class="empty-rewards-box" style="margin-bottom:4px;">
+          <div style="font-size:28px;margin-bottom:6px;">❄️</div>
+          <div style="font-weight:700;font-size:15px;margin-bottom:4px;">Уровни Баттл-пасса пока отсутствуют</div>
+          <div class="muted">База данных пуста. Создай первый уровень сезона через карточку «+» ниже — все уровни сохраняются в БД.</div>
+        </div>
+      `
+      : `
+        <div class="empty-rewards-box">
+          <div style="font-size:32px;margin-bottom:8px;">❄️</div>
+          <div style="font-weight:700;font-size:15px;margin-bottom:4px;">Уровни Баттл-пасса пока отсутствуют</div>
+          <div class="muted">Сезон ещё не заполнен наградами. Как только администратор или куратор добавят уровни в базу данных, они появятся здесь.</div>
+        </div>
+      `;
+    rewardsGrid.innerHTML = emptyMsgHtml + addSquareHtml;
+  } else {
+    rewardsGrid.innerHTML = cardsHtml + addSquareHtml;
+  }
 
   // Leaderboard
   const lbEl = document.getElementById('leaderboard-list');
@@ -449,7 +468,7 @@ function openAddRewardModal() {
   document.getElementById('reward-title').value = '';
   document.getElementById('reward-desc').value = '';
   document.getElementById('reward-icon').value = '🎁';
-  document.getElementById('reward-xp').value = lastXp + 150;
+  document.getElementById('reward-xp').value = sorted.length ? lastXp + 150 : 100;
   document.getElementById('reward-premium').checked = false;
   document.getElementById('reward-modal').classList.add('open');
 }

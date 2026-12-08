@@ -275,27 +275,8 @@ async def init_db() -> None:
                 default_tasks,
             )
 
-        # Seed default Battle Pass tiers if empty
-        cur = await db.execute("SELECT COUNT(*) AS cnt FROM rewards;")
-        row = await cur.fetchone()
-        if row["cnt"] == 0:
-            default_rewards = [
-                (1, "Снежный старт", "500 серверных монет + зимний значок стажёра", "❄️", 100, 0),
-                (2, "Ледяной щит", "1 день иммунитета от нормы онлайна", "🛡️", 250, 0),
-                (3, "Сакура в инее", "Уникальный цвет никнейма в Discord на 7 дней", "🌸", 450, 0),
-                (4, "Ночной дозор", "1 500 серверных монет + приоритет выбора смены", "🌙", 700, 0),
-                (5, "Кристалл Ханами", "Кастомная роль «Winter Sentinel» на 14 дней", "💎", 1000, 1),
-                (6, "Праздничный бонус", "2 500 серверных монет + кейс сервера", "🎁", 1400, 0),
-                (7, "Хранитель порядка", "Право на 1 внеочередной выходной день", "⚖️", 1900, 0),
-                (8, "Абсолют Hanami", "Discord Nitro + постоянный значок Легенды сезона", "🌟", 2500, 1),
-            ]
-            await db.executemany(
-                """
-                INSERT INTO rewards (tier, title, description, icon, required_xp, is_premium)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                default_rewards,
-            )
+        # NOTE: Battle Pass tiers (rewards) are NOT pre-seeded on first launch.
+        # All Battle Pass levels are stored strictly in the database and created by Administrator/Curator.
 
         await db.commit()
     finally:
