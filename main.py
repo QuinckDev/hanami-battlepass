@@ -42,7 +42,20 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="1.7.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="1.8.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def disable_static_cache(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
+
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"

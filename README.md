@@ -1,27 +1,12 @@
-# HANAMI MODERATION — Staff Battle Pass (v7)
+# HANAMI MODERATION — Staff Battle Pass (v8)
 
 Веб-сервис системы Баттл-пасса для стаффа Discord-сервера **HANAMI Moderation** на базе **FastAPI + SQLite + Discord OAuth2**.
 
-## Что нового в v7
-- **Чистый старт уровней Баттл-пасса из БД:** при первом запуске сайта таблица `rewards` полностью пустая (уровни Баттл-пасса отсутствуют, предустановленных уровней нет). Все уровни создаются, редактируются, сортируются и хранятся исключительно в базе данных SQLite (`DATABASE_PATH`).
-- **Фирменная иконка сервера (`static/server-icon.png` и `static/favicon.ico`):** добавлена во вкладку браузера (favicon), на экран авторизации и в шапку панели управления.
-- **Зимний фон HANAMI Moderation (`static/bg-hanami.jpg`):** фирменный зимний арт сервера в стиле ледяной сакуры установлен на фон всего сайта.
-
-## Иерархия ролей
-- **👑 Administrator** (`administrator`) — полный доступ ко всему сервису, выдача/снятие прав Curator, начисление/списание Сакуры, просмотр Audit Log.
-- **🛡️ Curator** (`curator`) — проверка отчётов модераторов, создание/редактирование заданий, создание и настройка уровней и призов Баттл-пасса в БД.
-- **❄️ Moderator** (`moderator`) — выполнение заданий, отправка отчётов, получение наград Баттл-пасса.
+## Что исправлено в v8
+- **Сброс кэша статики (`?v=8` + `Cache-Control: no-store` в `main.py`):** браузер больше не подтягивает старые `styles.css` и `app.js` от предыдущей версии — фон сайта и компактная иконка `48×48` отображаются сразу после деплоя.
+- **Фон сайта (`static/bg-hanami.jpg`):** зимний пейзаж **HANAMI Moderation** виден на фоне по всей странице, карточки выполнены с полупрозрачным стеклом (`backdrop-filter: blur`).
+- **Чистый старт уровней Баттл-пасса из БД:** при первом запуске уровней в таблице `rewards` нет (`0`), все уровни создаются и хранятся в SQLite.
 
 ## Деплой на Amvera Cloud
-В корне проекта уже лежит готовый `amvera.yml`.
 1. Загрузи содержимое папки `hanami-battlepass` в репозиторий проекта Amvera.
-2. В разделе **«Переменные»** проекта задай:
-   - `DATABASE_PATH` = `/data/hanami_bp.db`
-   - `DISCORD_CLIENT_ID` = твой Client ID приложения Discord
-   - `DISCORD_CLIENT_SECRET` = твой Client Secret приложения Discord
-   - `DISCORD_REDIRECT_URI` = `https://hanami-battlepass-quinck.mia0.amvera.tech/auth/discord/callback`
-   - `OWNER_DISCORD_ID` = твой числовой Discord ID (получит права Administrator)
-   - `SESSION_SECRET` = длинная случайная строка
-   - `DEV_MODE` = `false`
-   - `DISCORD_WEBHOOK_URL` = URL вебхука закрытого канала *(опционально)*
-3. В **Discord Developer Portal → OAuth2 → Redirects** добавь `https://hanami-battlepass-quinck.mia0.amvera.tech/auth/discord/callback`.
+2. Задай переменные окружения (`DATABASE_PATH=/data/hanami_bp.db`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI`, `OWNER_DISCORD_ID`, `SESSION_SECRET`, `DEV_MODE=false`).
