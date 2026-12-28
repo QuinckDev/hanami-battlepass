@@ -18,80 +18,139 @@ let hasAutoScrolledTrack = false;
 let petalBurstCallback = null;
 let currentStageScale = 1;
 
-const CUSTOM_ICONS = [
-  { key: 'sakura', label: 'Сакура' },
-  { key: 'double-sakura', label: 'Двойной цвет' },
-  { key: 'battlepass', label: 'Баттл-пасс' },
-  { key: 'level-up', label: 'Уровень' },
-  { key: 'xp-star', label: 'Опыт' },
-  { key: 'fire', label: 'Огонь' },
-  { key: 'crown', label: 'Корона' },
-  { key: 'trophy', label: 'Кубок' },
-  { key: 'gamepad', label: 'Геймпад' },
-  { key: 'target', label: 'Прицел' },
-  { key: 'duel', label: 'Дуэль' },
-  { key: 'wings', label: 'Крылья' },
-  { key: 'shield', label: 'Щит' },
-  { key: 'rank-diamond', label: 'Ранг' },
-  { key: 'coin', label: 'Валюта' },
-  { key: 'chest', label: 'Сундук' },
-  { key: 'headphones', label: 'Наушники' },
-  { key: 'mic', label: 'Микрофон' },
-  { key: 'voice', label: 'Голос' },
-  { key: 'boost', label: 'Буст' },
-  { key: 'heart', label: 'Сердце' },
-  { key: 'vip', label: 'VIP' },
-  { key: 'timer', label: 'Таймер' },
-  { key: 'bell', label: 'Звонок' },
-  { key: 'emoji-smile', label: 'Улыбка' },
-  { key: 'emoji-laugh', label: 'Смех' },
-  { key: 'emoji-wink', label: 'Подмиг' },
-  { key: 'emoji-love', label: 'Любовь' },
-  { key: 'emoji-cool', label: 'Крутой' },
-  { key: 'emoji-shock', label: 'Шок' },
-  { key: 'emoji-angry', label: 'Злость' },
-  { key: 'emoji-skull', label: 'Череп' },
+const ICON_LABELS = {
+  // Призовые медальоны
+  prize_hanami_coin: 'Монеты Ханами',
+  prize_mod_points: 'Поинты модерации',
+  prize_warn_clear: 'Снятие выговора',
+  prize_norm_discount: 'Скидка на норму',
+  prize_coupon: 'Купон в магазин',
+  prize_kurilka: 'Комната Курилка',
+  prize_avatar_decor: 'Украшение Discord',
+  prize_sticker: 'Свой стикер / эмодзи',
+  prize_tg_premium: 'Telegram Premium',
+  prize_booster_2x: 'Бустер x2 поинтов',
+  prize_roulette: 'Рулетка призов',
+  prize_vacation: 'Отпуск / Выходной',
+  prize_elite: 'Роль Elite',
+  prize_nitro: 'Discord Nitro',
+  prize_crown_role: 'Кастомная роль',
+  prize_blessed: 'Роль Blessed',
+  prize_master_shield: 'Роль Master',
+  // Иконки активности и интерфейса
+  sakura: 'Сакура Hanami',
+  chest: 'Сундук Ханами',
+  trophy: 'Кубок сезона',
+  fire: 'Огонь / Активность',
+  'level-up': 'Уровень вверх',
+  target: 'Прицел / Репорты',
+  duel: 'Катаны / Особое',
+  mic: 'Микрофон / Вызовы',
+  bell: 'Задания / Уведомление',
+  timer: 'Таймер / Срочно',
+};
+
+const DEFAULT_ICON_KEYS = [
+  'prize_hanami_coin',
+  'prize_mod_points',
+  'prize_warn_clear',
+  'prize_norm_discount',
+  'prize_coupon',
+  'prize_kurilka',
+  'prize_avatar_decor',
+  'prize_sticker',
+  'prize_tg_premium',
+  'prize_booster_2x',
+  'prize_roulette',
+  'prize_vacation',
+  'prize_elite',
+  'prize_nitro',
+  'prize_crown_role',
+  'prize_blessed',
+  'prize_master_shield',
+  'sakura',
+  'chest',
+  'trophy',
+  'fire',
+  'level-up',
+  'target',
+  'duel',
+  'mic',
+  'bell',
+  'timer',
 ];
 
-const VALID_ICON_SET = new Set(CUSTOM_ICONS.map((i) => i.key));
+function getIconList() {
+  const keys = Array.isArray(appState?.available_icons) && appState.available_icons.length
+    ? appState.available_icons
+    : DEFAULT_ICON_KEYS;
+  return keys.map((key) => ({
+    key,
+    label: ICON_LABELS[key] || key.replace(/^prize_/, '').replace(/[_-]+/g, ' '),
+  }));
+}
 
-// Backwards-compatible mapping for old Unicode emoji values already stored in SQLite
-const LEGACY_EMOJI_MAP = {
-  '\u2744\uFE0F': 'double-sakura',
-  '\u2744': 'double-sakura',
-  '\uD83D\uDEE1\uFE0F': 'shield',
-  '\uD83D\uDEE1': 'shield',
+// Автоматический маппинг старых эмодзи и старых ключей иконок из БД на новый единый стиль
+const LEGACY_ICON_MAP = {
+  // Старые Unicode-эмодзи
+  '\u2744\uFE0F': 'sakura',
+  '\u2744': 'sakura',
+  '\uD83D\uDEE1\uFE0F': 'prize_warn_clear',
+  '\uD83D\uDEE1': 'prize_warn_clear',
   '\uD83C\uDF38': 'sakura',
-  '\uD83C\uDF19': 'wings',
-  '\uD83D\uDC8E': 'rank-diamond',
+  '\uD83C\uDF19': 'prize_kurilka',
+  '\uD83D\uDC8E': 'prize_nitro',
   '\uD83C\uDF81': 'chest',
   '\u2696\uFE0F': 'duel',
   '\u2696': 'duel',
-  '\uD83C\uDF1F': 'xp-star',
-  '\uD83D\uDC51': 'crown',
+  '\uD83C\uDF1F': 'prize_mod_points',
+  '\uD83D\uDC51': 'prize_crown_role',
   '\uD83C\uDFC6': 'trophy',
   '\uD83D\uDD25': 'fire',
   '\uD83C\uDFEE': 'bell',
   '\u2694\uFE0F': 'duel',
   '\u2694': 'duel',
-  '\uD83D\uDCA0': 'rank-diamond',
+  '\uD83D\uDCA0': 'prize_elite',
+  // Старые ключи иконок из v3.0 - v3.3
+  coin: 'prize_hanami_coin',
+  shield: 'prize_warn_clear',
+  crown: 'prize_crown_role',
+  'xp-star': 'prize_mod_points',
+  headphones: 'prize_kurilka',
+  boost: 'prize_booster_2x',
+  vip: 'prize_blessed',
+  'double-sakura': 'prize_sticker',
+  'rank-diamond': 'prize_nitro',
+  wings: 'prize_blessed',
+  heart: 'prize_master_shield',
+  battlepass: 'prize_coupon',
+  gamepad: 'prize_roulette',
+  voice: 'mic',
+  'emoji-smile': 'prize_sticker',
+  'emoji-laugh': 'prize_sticker',
+  'emoji-wink': 'prize_sticker',
+  'emoji-love': 'prize_master_shield',
+  'emoji-cool': 'prize_elite',
+  'emoji-shock': 'fire',
+  'fire': 'fire',
+  'emoji-skull': 'duel',
 };
 
 const CAT_META = {
   reports: { label: 'Репорты', icon: 'target' },
   calls: { label: 'Вызовы', icon: 'mic' },
-  voice: { label: 'Войсы', icon: 'headphones' },
-  chat: { label: 'Чат', icon: 'voice' },
+  voice: { label: 'Войсы', icon: 'prize_kurilka' },
+  chat: { label: 'Чат', icon: 'bell' },
   special: { label: 'Особые', icon: 'duel' },
 };
 
 const ROLE_META = {
-  administrator: { label: 'Administrator', icon: 'crown' },
-  curator: { label: 'Curator', icon: 'shield' },
-  master: { label: 'Master', icon: 'heart' },
+  administrator: { label: 'Administrator', icon: 'prize_crown_role' },
+  curator: { label: 'Curator', icon: 'prize_warn_clear' },
+  master: { label: 'Master', icon: 'prize_master_shield' },
   moderator: { label: 'Moderator', icon: 'sakura' },
-  owner: { label: 'Administrator', icon: 'crown' },
-  admin: { label: 'Curator', icon: 'shield' },
+  owner: { label: 'Administrator', icon: 'prize_crown_role' },
+  admin: { label: 'Curator', icon: 'prize_warn_clear' },
 };
 
 // Crisp geometric SVG UI controls (no system emojis)
@@ -108,9 +167,14 @@ const UI_SVG = {
 
 function resolveIconKey(raw) {
   const val = String(raw ?? '').trim();
-  if (VALID_ICON_SET.has(val)) return val;
-  if (LEGACY_EMOJI_MAP[val]) return LEGACY_EMOJI_MAP[val];
-  return 'chest';
+  if (LEGACY_ICON_MAP[val]) return LEGACY_ICON_MAP[val];
+  if (/^[a-zA-Z0-9_-]{1,64}$/.test(val)) {
+    const avail = appState?.available_icons;
+    if (!Array.isArray(avail) || avail.length === 0 || avail.includes(val)) {
+      return val;
+    }
+  }
+  return 'prize_hanami_coin';
 }
 
 function iconHtml(rawKey, cls = 'ico ico-xs') {
@@ -202,7 +266,7 @@ function updateViewportScale() {
 function showToast(msg, type = 'info') {
   const box = document.getElementById('toast-container');
   if (!box) return;
-  const ico = type === 'success' ? 'sakura' : type === 'error' ? 'emoji-angry' : 'bell';
+  const ico = type === 'success' ? 'sakura' : type === 'error' ? 'fire' : 'bell';
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.innerHTML = `${iconHtml(ico, 'ico ico-xs')}<span>${escapeHtml(msg)}</span>`;
@@ -234,7 +298,7 @@ function openActivityDialog({
     backdrop.innerHTML = `
       <div class="modal-box">
         <div class="section-title" style="margin-bottom:8px;">
-          ${iconHtml(danger ? 'emoji-angry' : 'shield', 'ico ico-md')}
+          ${iconHtml(danger ? 'fire' : 'prize_warn_clear', 'ico ico-md')}
           <span>${escapeHtml(title)}</span>
         </div>
         <div class="muted" style="margin-bottom:14px;">${escapeHtml(message)}</div>
@@ -619,7 +683,7 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
         : '';
 
       const rarityHtml = isEpic
-        ? `${iconHtml('vip', 'ico ico-xs')}<span>ОСОБАЯ</span>`
+        ? `${iconHtml('prize_blessed', 'ico ico-xs')}<span>ОСОБАЯ</span>`
         : `<span>УРОВЕНЬ ${r.tier}</span>`;
 
       return `
@@ -712,10 +776,10 @@ function renderTasks() {
 
   grid.innerHTML = filtered
     .map((t) => {
-      const cat = CAT_META[t.category] || { label: t.category, icon: 'gamepad' };
+      const cat = CAT_META[t.category] || { label: t.category, icon: 'duel' };
       const modeLabel = t.is_daily ? 'Ежедневное' : t.repeatable ? 'Многоразовое' : 'Разовое';
       const dailyBadgeHtml = t.is_daily
-        ? `<span class="daily-badge">${iconHtml('boost', 'ico ico-xs')}<span>Ежедневное</span></span>`
+        ? `<span class="daily-badge">${iconHtml('prize_booster_2x', 'ico ico-xs')}<span>Ежедневное</span></span>`
         : '';
 
       let slotsBadgeHtml = '';
@@ -787,7 +851,7 @@ function renderMySubmissions(my_submissions) {
       const stMap = {
         pending: ['st-pending', 'timer', 'На проверке'],
         approved: ['st-approved', 'sakura', `Одобрено (+${s.task_reward})`],
-        rejected: ['st-rejected', 'emoji-angry', 'Отклонено'],
+        rejected: ['st-rejected', 'fire', 'Отклонено'],
       };
       const [cls, ico, label] = stMap[s.status] || ['st-pending', 'timer', s.status];
       return `
@@ -819,7 +883,7 @@ function renderLeaderboard(leaderboard) {
     <div class="spotlight-banner">
       <div class="spotlight-pills">
         <span class="banner-pill pill-crimson">${iconHtml('fire', 'ico ico-xs')}<span>#Самый активный</span></span>
-        <span class="banner-pill">${iconHtml('double-sakura', 'ico ico-xs')}<span>#Сезон Ханами</span></span>
+        <span class="banner-pill">${iconHtml('sakura', 'ico ico-xs')}<span>#Сезон Ханами</span></span>
       </div>
       <div class="spotlight-grid">
         <div class="spotlight-user-box">
@@ -1004,7 +1068,7 @@ function renderIconPicker(selectedKey) {
   const preview = document.getElementById('reward-modal-preview-ico');
   if (preview) preview.src = `/static/assets/icons/${resolved}.png`;
 
-  grid.innerHTML = CUSTOM_ICONS.map(
+  grid.innerHTML = getIconList().map(
     (ic) => `
       <button type="button" class="icon-pick-btn ${ic.key === resolved ? 'selected' : ''}" data-pick-icon="${ic.key}" title="${escapeAttr(ic.label)}">
         <img src="/static/assets/icons/${ic.key}.png" alt="${escapeAttr(ic.label)}" />
@@ -1068,7 +1132,7 @@ function openAddRewardModal(insertBeforeTier = null) {
   document.getElementById('reward-desc').value = '';
   document.getElementById('reward-xp').value = suggestedXp;
   document.getElementById('reward-premium').checked = false;
-  renderIconPicker('chest');
+  renderIconPicker('prize_hanami_coin');
   openModal('reward-modal');
 }
 

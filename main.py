@@ -47,11 +47,21 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="3.2.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="3.4.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
+ICONS_DIR = STATIC_DIR / "assets" / "icons"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def get_available_icons() -> list[str]:
+    if not ICONS_DIR.exists():
+        return []
+    keys = [p.stem for p in ICONS_DIR.glob("*.png") if p.is_file()]
+    # Put prize_* icons first, then alphabetically
+    keys.sort(key=lambda k: (0 if k.startswith("prize_") else 1, k))
+    return keys
 
 
 def compute_level_from_rewards(xp: int, rewards: list[dict]) -> int:
@@ -314,6 +324,7 @@ async def get_state(user: dict = Depends(get_current_user)):
             "rewards": rewards,
             "leaderboard": leaderboard,
             "my_submissions": my_submissions,
+            "available_icons": get_available_icons(),
             "admin": curator_data,
         }
     finally:
@@ -704,7 +715,7 @@ async def delete_task(task_id: int, curator: dict = Depends(require_curator)):
 class RewardPayload(BaseModel):
     title: str = Field(..., min_length=2, max_length=100)
     description: str = Field(..., min_length=2, max_length=300)
-    icon: str = Field(default="chest", min_length=1, max_length=40)
+    icon: str = Field(default="prize_hanami_coin", min_length=1, max_length=64)
     required_xp: int = Field(..., ge=0, le=1000000)
     is_premium: bool = False
     insert_before_tier: int | None = Field(default=None, ge=1)
