@@ -2,12 +2,15 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -15,13 +18,13 @@ from auth import (
     ROLE_DISPLAY,
     build_discord_avatar,
     get_current_user,
+    get_discord_client_id,
     is_dev_mode,
     is_oauth_configured,
     normalize_role,
     require_administrator,
     require_curator,
     router as auth_router,
-    get_discord_client_id,
 )
 from database import (
     MSK_TZ,
@@ -43,20 +46,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="1.8.0", lifespan=lifespan)
-
-
-@app.middleware("http")
-async def disable_static_cache(request, call_next):
-    response = await call_next(request)
-    path = request.url.path
-    if path == "/" or path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        response.headers["Pragma"] = "no-cache"
-        response.headers["Expires"] = "0"
-    return response
-
-
+app = FastAPI(title="Hanami Moderation Battle Pass", version="2.0.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -197,7 +187,10 @@ async def enrich_task_for_user(db, task_row: dict, user_discord_id: str) -> dict
 
 @app.get("/")
 async def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
 
 
 @app.get("/api/config")
@@ -207,6 +200,30 @@ async def get_public_config():
         "oauth_configured": is_oauth_configured(),
         "discord_client_id": get_discord_client_id(),
     }
+
+
+@app.get("/api/avatar-proxy")
+async def proxy_discord_avatar(url: str = Query(..., min_length=10, max_length=500)):
+    """Проксирует аватарки с cdn.discordapp.com, чтобы их не блокировал CSP внутри Discord Activity."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc != "cdn.discordapp.com":
+        raise HTTPException(status_code=400, detail="Недопустимый источник аватара")
+
+    try:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+            resp = await client.get(url)
+            if resp.status_code != 200:
+                raise HTTPException(status_code=404, detail="Аватар не найден")
+            content_type = resp.headers.get("content-type", "image/png")
+            return Response(
+                content=resp.content,
+                media_type=content_type,
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=502, detail="Не удалось загрузить аватар")
 
 
 @app.get("/api/state")
@@ -379,9 +396,51 @@ async def claim_reward(tier: int, user: dict = Depends(get_current_user)):
         await send_discord_webhook(
             "🎁 Получена награда Баттл-пасса",
             f"<@{user['discord_id']}> забрал награду **{tier} уровня** — **{reward['title']}** ({reward['description']}).",
-            color=0xFF4D94,
+            color=0xE6193C,
         )
         return {"ok": True}
+    finally:
+        await db.close()
+
+
+@app.post("/api/rewards/claim-all")
+async def claim_all_rewards(user: dict = Depends(get_current_user)):
+    db = await get_db()
+    try:
+        r_cur = await db.execute("SELECT * FROM rewards ORDER BY tier ASC")
+        rewards = [dict(r) for r in await r_cur.fetchall()]
+        claimed = set(json.loads(user["claimed_tiers"] or "[]"))
+        user_xp = int(user["xp"])
+
+        newly_claimed = []
+        for r in rewards:
+            tier = int(r["tier"])
+            if tier not in claimed and user_xp >= int(r["required_xp"]):
+                claimed.add(tier)
+                newly_claimed.append(r)
+
+        if not newly_claimed:
+            raise HTTPException(status_code=400, detail="Нет доступных наград для получения")
+
+        await db.execute(
+            "UPDATE users SET claimed_tiers = ? WHERE discord_id = ?",
+            (json.dumps(sorted(claimed)), user["discord_id"]),
+        )
+        titles = ", ".join(f"Ур.{r['tier']} «{r['title']}»" for r in newly_claimed)
+        await log_audit(
+            db,
+            user["discord_id"],
+            "REWARDS_CLAIMED_ALL",
+            f"Получены награды ({len(newly_claimed)} шт.): {titles}",
+        )
+        await db.commit()
+
+        await send_discord_webhook(
+            "🎁 Забраны награды Баттл-пасса",
+            f"<@{user['discord_id']}> забрал сразу **{len(newly_claimed)}** нагр.: {titles}.",
+            color=0xE6193C,
+        )
+        return {"ok": True, "count": len(newly_claimed)}
     finally:
         await db.close()
 
@@ -455,7 +514,7 @@ async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, curat
                 f"Заявка <@{sub['user_discord_id']}> по заданию «{sub['task_title']}» отклонена.\n"
                 f"**Причина:** {payload.review_note.strip() or 'Не указана'}\n"
                 f"**Проверил:** <@{curator['discord_id']}>",
-                color=0xFF5C77,
+                color=0xE6193C,
             )
 
         await db.commit()
@@ -528,7 +587,7 @@ async def create_task(payload: TaskPayload, curator: dict = Depends(require_cura
             "🆕 Новое задание в Баттл-пассе!",
             f"**{payload.title.strip()}** (+{payload.reward} 🌸){extra_str}\n"
             f"{payload.description.strip()}",
-            color=0x00D2FF,
+            color=0xE6193C,
         )
         return {"ok": True}
     finally:
@@ -605,7 +664,7 @@ async def toggle_task(task_id: int, curator: dict = Depends(require_curator)):
 
 
 # ==========================================
-# BATTLE PASS REWARDS MANAGEMENT (CURATOR & ADMINISTRATOR)
+# BATTLE PASS REWARDS MANAGEMENT
 # ==========================================
 
 
@@ -834,7 +893,7 @@ async def assign_role(payload: AssignRoleRequest, administrator: dict = Depends(
         await send_discord_webhook(
             "👑 Изменение прав доступа",
             f"Administrator <@{administrator['discord_id']}> назначил <@{payload.discord_id}> (`{target_name}`) роль **{role_label}**.",
-            color=0xFF4D94,
+            color=0xE6193C,
         )
         return {"ok": True}
     finally:

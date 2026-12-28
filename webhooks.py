@@ -1,11 +1,10 @@
 import os
 import httpx
 
-DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
 
-
-async def send_discord_webhook(title: str, description: str, color: int = 0x00D2FF) -> None:
-    if not DISCORD_WEBHOOK_URL:
+async def send_discord_webhook(title: str, description: str, color: int = 0xE6193C) -> None:
+    webhook_url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+    if not webhook_url:
         return
     payload = {
         "username": "Hanami Battle Pass",
@@ -20,6 +19,6 @@ async def send_discord_webhook(title: str, description: str, color: int = 0x00D2
     }
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            await client.post(DISCORD_WEBHOOK_URL, json=payload)
+            await client.post(webhook_url, json=payload)
     except Exception:
         pass
