@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#07060a" />
   <title>MODERATION • HANAMI | Battle Pass Activity</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3.4" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.5" />
 </head>
 <body>
   <!-- Atmospheric Hanami Background (always fills real screen 100%) -->
@@ -22,7 +22,7 @@
     <div id="login-screen" class="gate-screen">
       <div class="gate-card">
         <div class="gate-emblem">
-          <img src="/static/assets/icons/sakura.png" class="gate-emblem-img" alt="Hanami" />
+          <img src="/static/assets/icons/ui_sakura.png?v=3.5" class="gate-emblem-img" alt="Hanami" />
         </div>
         <div class="gate-brand">
           <span class="brand-white">MODERATION</span>
@@ -39,19 +39,19 @@
           <div class="dev-box-label">Режим локальной разработки (DEV_MODE=true)</div>
           <div class="dev-grid dev-grid-4">
             <button type="button" class="btn btn-ghost btn-sm" data-dev-role="administrator">
-              <img src="/static/assets/icons/prize_crown_role.png" class="ico ico-sm" alt="" />
+              <img src="/static/assets/icons/prize_crown_role.png?v=3.5" class="ico ico-sm" alt="" />
               <span>Admin</span>
             </button>
             <button type="button" class="btn btn-ghost btn-sm" data-dev-role="curator">
-              <img src="/static/assets/icons/prize_warn_clear.png" class="ico ico-sm" alt="" />
+              <img src="/static/assets/icons/prize_warn_clear.png?v=3.5" class="ico ico-sm" alt="" />
               <span>Curator</span>
             </button>
             <button type="button" class="btn btn-ghost btn-sm" data-dev-role="master">
-              <img src="/static/assets/icons/prize_master_shield.png" class="ico ico-sm" alt="" />
+              <img src="/static/assets/icons/prize_master_shield.png?v=3.5" class="ico ico-sm" alt="" />
               <span>Master</span>
             </button>
             <button type="button" class="btn btn-ghost btn-sm" data-dev-role="moderator">
-              <img src="/static/assets/icons/sakura.png" class="ico ico-sm" alt="" />
+              <img src="/static/assets/icons/ui_sakura.png?v=3.5" class="ico ico-sm" alt="" />
               <span>Mod</span>
             </button>
           </div>
@@ -83,24 +83,24 @@
         <!-- Desktop / Landscape Nav (moves to bottom dock on mobile portrait) -->
         <nav class="hud-nav" aria-label="Разделы Баттл-пасса">
           <button type="button" class="nav-pill active" data-tab="bp">
-            <img src="/static/assets/icons/prize_coupon.png" class="ico ico-nav" alt="" />
+            <img src="/static/assets/icons/prize_coupon.png?v=3.5" class="ico ico-nav" alt="" />
             <span class="nav-text">Баттл-пасс</span>
           </button>
           <button type="button" class="nav-pill" data-tab="tasks">
-            <img src="/static/assets/icons/bell.png" class="ico ico-nav" alt="" />
+            <img src="/static/assets/icons/ui_bell.png?v=3.5" class="ico ico-nav" alt="" />
             <span class="nav-text">Задания</span>
           </button>
           <button type="button" class="nav-pill" data-tab="top">
-            <img src="/static/assets/icons/trophy.png" class="ico ico-nav" alt="" />
+            <img src="/static/assets/icons/ui_trophy.png?v=3.5" class="ico ico-nav" alt="" />
             <span class="nav-text">Топ</span>
           </button>
           <button type="button" id="tab-btn-admin" class="nav-pill hidden" data-tab="admin">
-            <img src="/static/assets/icons/prize_warn_clear.png" class="ico ico-nav" alt="" />
+            <img src="/static/assets/icons/prize_warn_clear.png?v=3.5" class="ico ico-nav" alt="" />
             <span class="nav-text">Проверка</span>
             <span id="pending-counter" class="counter-pill hidden">0</span>
           </button>
           <button type="button" id="tab-btn-owner" class="nav-pill hidden" data-tab="owner">
-            <img src="/static/assets/icons/prize_crown_role.png" class="ico ico-nav" alt="" />
+            <img src="/static/assets/icons/prize_crown_role.png?v=3.5" class="ico ico-nav" alt="" />
             <span class="nav-text">Админ</span>
           </button>
         </nav>
@@ -110,7 +110,7 @@
           <div id="live-participants-box" class="participants-stack hidden" title="Сейчас в Activity"></div>
 
           <div class="hud-currency-card">
-            <img src="/static/assets/icons/sakura.png" class="ico ico-currency" alt="Сакура" />
+            <img src="/static/assets/icons/ui_sakura.png?v=3.5" class="ico ico-currency" alt="Сакура" />
             <div class="currency-value" id="bp-xp">0</div>
             <div class="currency-meta">
               <span class="currency-label">Валюта</span>
@@ -135,11 +135,11 @@
             <div class="season-left">
               <div class="season-tags">
                 <span class="banner-pill">
-                  <img src="/static/assets/icons/sakura.png" class="ico ico-xs" alt="" />
+                  <img src="/static/assets/icons/ui_sakura.png?v=3.5" class="ico ico-xs" alt="" />
                   <span>#Сезон Красной Сакуры</span>
                 </span>
                 <span class="banner-pill pill-crimson">
-                  <img src="/static/assets/icons/level-up.png" class="ico ico-xs" alt="" />
+                  <img src="/static/assets/icons/ui_level_up.png?v=3.5" class="ico ico-xs" alt="" />
                   <span id="bp-rank-pill">#Уровень 0 из 0</span>
                 </span>
               </div>
@@ -154,11 +154,11 @@
 
             <div class="season-actions">
               <button type="button" id="btn-claim-all" class="btn btn-crimson btn-pulse hidden">
-                <img src="/static/assets/icons/chest.png" class="ico ico-sm" alt="" />
+                <img src="/static/assets/icons/ui_chest.png?v=3.5" class="ico ico-sm" alt="" />
                 <span>Забрать всё (<span id="claim-all-count">0</span>)</span>
               </button>
               <button type="button" id="btn-jump-current" class="btn btn-ghost btn-sm">
-                <img src="/static/assets/icons/target.png" class="ico ico-xs" alt="" />
+                <img src="/static/assets/icons/ui_target.png?v=3.5" class="ico ico-xs" alt="" />
                 <span>К текущему</span>
               </button>
               <div class="track-arrows">
@@ -173,7 +173,7 @@
           </div>
 
           <div id="rewards-admin-hint" class="admin-hint-strip hidden">
-            <img src="/static/assets/icons/prize_warn_clear.png" class="ico ico-xs" alt="" />
+            <img src="/static/assets/icons/prize_warn_clear.png?v=3.5" class="ico ico-xs" alt="" />
             <span>Режим редактора: нажми <strong>+</strong> на любой карточке, чтобы вставить уровень <strong>перед ней</strong>, редактируй, меняй местами стрелками или перетаскиванием.</span>
           </div>
 
@@ -192,17 +192,17 @@
           <div class="panel">
             <div class="panel-header-row">
               <div class="section-title">
-                <img src="/static/assets/icons/bell.png" class="ico ico-md" alt="" />
+                <img src="/static/assets/icons/ui_bell.png?v=3.5" class="ico ico-md" alt="" />
                 <span>Задания модерации</span>
               </div>
               <div id="task-filter-bar" class="filter-bar">
                 <button type="button" class="btn btn-crimson btn-sm" data-cat="all">Все</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-cat="daily">
-                  <img src="/static/assets/icons/prize_booster_2x.png" class="ico ico-xs" alt="" />
+                  <img src="/static/assets/icons/prize_booster_2x.png?v=3.5" class="ico ico-xs" alt="" />
                   <span>Ежедневные</span>
                 </button>
                 <button type="button" class="btn btn-ghost btn-sm" data-cat="limited">
-                  <img src="/static/assets/icons/timer.png" class="ico ico-xs" alt="" />
+                  <img src="/static/assets/icons/ui_timer.png?v=3.5" class="ico ico-xs" alt="" />
                   <span>Срочные</span>
                 </button>
                 <button type="button" class="btn btn-ghost btn-sm" data-cat="reports">Репорты</button>
@@ -217,7 +217,7 @@
 
           <div class="panel">
             <div class="section-title">
-              <img src="/static/assets/icons/prize_mod_points.png" class="ico ico-md" alt="" />
+              <img src="/static/assets/icons/prize_mod_points.png?v=3.5" class="ico ico-md" alt="" />
               <span>История твоих отчётов</span>
             </div>
             <div id="my-submissions-list"></div>
@@ -230,7 +230,7 @@
 
           <div class="panel">
             <div class="section-title">
-              <img src="/static/assets/icons/trophy.png" class="ico ico-md" alt="" />
+              <img src="/static/assets/icons/ui_trophy.png?v=3.5" class="ico ico-md" alt="" />
               <span>Рейтинг модераторов сезона</span>
             </div>
             <div id="leaderboard-list"></div>
@@ -242,7 +242,7 @@
           <div id="admin-split-grid" class="split-grid">
             <div class="panel">
               <div class="section-title">
-                <img src="/static/assets/icons/prize_warn_clear.png" class="ico ico-md" alt="" />
+                <img src="/static/assets/icons/prize_warn_clear.png?v=3.5" class="ico ico-md" alt="" />
                 <span>Очередь проверки отчётов</span>
               </div>
               <div id="admin-queue-list"></div>
@@ -251,7 +251,7 @@
             <div id="admin-tasks-col">
               <div class="panel">
                 <div class="section-title">
-                  <img src="/static/assets/icons/level-up.png" class="ico ico-md" alt="" />
+                  <img src="/static/assets/icons/ui_level_up.png?v=3.5" class="ico ico-md" alt="" />
                   <span>Добавить новое задание</span>
                 </div>
                 <form id="form-create-task">
@@ -316,7 +316,7 @@
 
               <div class="panel">
                 <div class="section-title">
-                  <img src="/static/assets/icons/duel.png" class="ico ico-md" alt="" />
+                  <img src="/static/assets/icons/ui_duel.png?v=3.5" class="ico ico-md" alt="" />
                   <span>Управление заданиями</span>
                 </div>
                 <div id="admin-tasks-manage"></div>
@@ -331,7 +331,7 @@
             <div>
               <div class="panel">
                 <div class="section-title">
-                  <img src="/static/assets/icons/prize_crown_role.png" class="ico ico-md" alt="" />
+                  <img src="/static/assets/icons/prize_crown_role.png?v=3.5" class="ico ico-md" alt="" />
                   <span>Добавить или изменить права пользователя</span>
                 </div>
                 <p class="muted" style="margin-bottom:14px;">
@@ -360,7 +360,7 @@
 
               <div class="panel">
                 <div class="section-title">
-                  <img src="/static/assets/icons/prize_hanami_coin.png" class="ico ico-md" alt="" />
+                  <img src="/static/assets/icons/prize_hanami_coin.png?v=3.5" class="ico ico-md" alt="" />
                   <span>Начислить / списать Сакуру</span>
                 </div>
                 <form id="form-adjust-xp">
@@ -386,7 +386,7 @@
             <div>
               <div class="panel">
                 <div class="section-title">
-                  <img src="/static/assets/icons/prize_elite.png" class="ico ico-md" alt="" />
+                  <img src="/static/assets/icons/prize_elite.png?v=3.5" class="ico ico-md" alt="" />
                   <span>Список персонала в базе</span>
                 </div>
                 <div id="owner-users-list"></div>
@@ -394,7 +394,7 @@
 
               <div class="panel">
                 <div class="section-title">
-                  <img src="/static/assets/icons/timer.png" class="ico ico-md" alt="" />
+                  <img src="/static/assets/icons/ui_timer.png?v=3.5" class="ico ico-md" alt="" />
                   <span>Журнал действий (Audit Log)</span>
                 </div>
                 <div id="owner-audit-list" class="audit-scroll"></div>
@@ -409,7 +409,7 @@
         <div class="footer-beam beam-left"></div>
         <div class="footer-brand">
           <span class="footer-mod">MODERATION</span>
-          <img src="/static/assets/icons/sakura.png" class="ico ico-footer" alt="Hanami" />
+          <img src="/static/assets/icons/ui_sakura.png?v=3.5" class="ico ico-footer" alt="Hanami" />
           <span class="footer-hanami">HANAMI</span>
         </div>
         <div class="footer-beam beam-right"></div>
@@ -420,7 +420,7 @@
     <div id="submit-modal" class="modal-backdrop">
       <div class="modal-box">
         <div class="section-title" style="margin-bottom:6px;">
-          <img src="/static/assets/icons/bell.png" class="ico ico-md" alt="" />
+          <img src="/static/assets/icons/ui_bell.png?v=3.5" class="ico ico-md" alt="" />
           <span>Отправка отчёта</span>
         </div>
         <div id="modal-task-title" class="muted" style="margin-bottom:14px;">Задание</div>
@@ -446,7 +446,7 @@
     <div id="edit-task-modal" class="modal-backdrop">
       <div class="modal-box">
         <div class="section-title" style="margin-bottom:14px;">
-          <img src="/static/assets/icons/duel.png" class="ico ico-md" alt="" />
+          <img src="/static/assets/icons/ui_duel.png?v=3.5" class="ico ico-md" alt="" />
           <span>Редактировать задание</span>
         </div>
         <form id="form-edit-task">
@@ -519,7 +519,7 @@
     <div id="reward-modal" class="modal-backdrop">
       <div class="modal-box">
         <div class="section-title" style="margin-bottom:14px;">
-          <img id="reward-modal-preview-ico" src="/static/assets/icons/chest.png" class="ico ico-md" alt="" />
+          <img id="reward-modal-preview-ico" src="/static/assets/icons/ui_chest.png?v=3.5" class="ico ico-md" alt="" />
           <span id="reward-modal-heading">Добавить уровень</span>
         </div>
         <form id="form-save-reward">
@@ -562,6 +562,6 @@
     <div id="toast-container" class="toast-container"></div>
   </div>
 
-  <script src="/static/app.js?v=3.4"></script>
+  <script src="/static/app.js?v=3.5"></script>
 </body>
 </html>

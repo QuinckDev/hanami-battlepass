@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="3.4.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="3.5.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -55,12 +55,26 @@ ICONS_DIR = STATIC_DIR / "assets" / "icons"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+LEGACY_EXCLUDED_ICON_FILES = {
+    "sakura", "double-sakura", "battlepass", "level-up", "xp-star", "fire",
+    "crown", "trophy", "gamepad", "target", "duel", "wings", "shield",
+    "rank-diamond", "coin", "chest", "headphones", "mic", "voice", "boost",
+    "heart", "vip", "timer", "bell", "emoji-smile", "emoji-laugh",
+    "emoji-wink", "emoji-love", "emoji-cool", "emoji-shock", "emoji-angry",
+    "emoji-skull",
+}
+
+
 def get_available_icons() -> list[str]:
     if not ICONS_DIR.exists():
         return []
-    keys = [p.stem for p in ICONS_DIR.glob("*.png") if p.is_file()]
-    # Put prize_* icons first, then alphabetically
-    keys.sort(key=lambda k: (0 if k.startswith("prize_") else 1, k))
+    keys = [
+        p.stem
+        for p in ICONS_DIR.glob("*.png")
+        if p.is_file() and p.stem not in LEGACY_EXCLUDED_ICON_FILES
+    ]
+    # Put prize_* icons first, then ui_*, then any custom user uploads alphabetically
+    keys.sort(key=lambda k: (0 if k.startswith("prize_") else (1 if k.startswith("ui_") else 2), k))
     return keys
 
 

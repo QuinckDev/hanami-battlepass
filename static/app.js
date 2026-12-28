@@ -18,6 +18,8 @@ let hasAutoScrolledTrack = false;
 let petalBurstCallback = null;
 let currentStageScale = 1;
 
+const ICON_VERSION = '3.5';
+
 const ICON_LABELS = {
   // Призовые медальоны
   prize_hanami_coin: 'Монеты Ханами',
@@ -37,17 +39,17 @@ const ICON_LABELS = {
   prize_crown_role: 'Кастомная роль',
   prize_blessed: 'Роль Blessed',
   prize_master_shield: 'Роль Master',
-  // Иконки активности и интерфейса
-  sakura: 'Сакура Hanami',
-  chest: 'Сундук Ханами',
-  trophy: 'Кубок сезона',
-  fire: 'Огонь / Активность',
-  'level-up': 'Уровень вверх',
-  target: 'Прицел / Репорты',
-  duel: 'Катаны / Особое',
-  mic: 'Микрофон / Вызовы',
-  bell: 'Задания / Уведомление',
-  timer: 'Таймер / Срочно',
+  // Иконки активности и интерфейса (единый стиль)
+  ui_sakura: 'Сакура Hanami',
+  ui_chest: 'Сундук Ханами',
+  ui_trophy: 'Кубок сезона',
+  ui_fire: 'Огонь / Активность',
+  ui_level_up: 'Уровень вверх',
+  ui_target: 'Прицел / Репорты',
+  ui_duel: 'Катаны / Особое',
+  ui_mic: 'Микрофон / Вызовы',
+  ui_bell: 'Задания / Уведомление',
+  ui_timer: 'Таймер / Срочно',
 };
 
 const DEFAULT_ICON_KEYS = [
@@ -68,16 +70,16 @@ const DEFAULT_ICON_KEYS = [
   'prize_crown_role',
   'prize_blessed',
   'prize_master_shield',
-  'sakura',
-  'chest',
-  'trophy',
-  'fire',
-  'level-up',
-  'target',
-  'duel',
-  'mic',
-  'bell',
-  'timer',
+  'ui_sakura',
+  'ui_chest',
+  'ui_trophy',
+  'ui_fire',
+  'ui_level_up',
+  'ui_target',
+  'ui_duel',
+  'ui_mic',
+  'ui_bell',
+  'ui_timer',
 ];
 
 function getIconList() {
@@ -86,32 +88,42 @@ function getIconList() {
     : DEFAULT_ICON_KEYS;
   return keys.map((key) => ({
     key,
-    label: ICON_LABELS[key] || key.replace(/^prize_/, '').replace(/[_-]+/g, ' '),
+    label: ICON_LABELS[key] || key.replace(/^(prize|ui)_/, '').replace(/[_-]+/g, ' '),
   }));
 }
 
-// Автоматический маппинг старых эмодзи и старых ключей иконок из БД на новый единый стиль
+// Автоматический маппинг старых эмодзи и старых ключей иконок из БД на новые файлы
 const LEGACY_ICON_MAP = {
   // Старые Unicode-эмодзи
-  '\u2744\uFE0F': 'sakura',
-  '\u2744': 'sakura',
+  '\u2744\uFE0F': 'ui_sakura',
+  '\u2744': 'ui_sakura',
   '\uD83D\uDEE1\uFE0F': 'prize_warn_clear',
   '\uD83D\uDEE1': 'prize_warn_clear',
-  '\uD83C\uDF38': 'sakura',
+  '\uD83C\uDF38': 'ui_sakura',
   '\uD83C\uDF19': 'prize_kurilka',
   '\uD83D\uDC8E': 'prize_nitro',
-  '\uD83C\uDF81': 'chest',
-  '\u2696\uFE0F': 'duel',
-  '\u2696': 'duel',
+  '\uD83C\uDF81': 'ui_chest',
+  '\u2696\uFE0F': 'ui_duel',
+  '\u2696': 'ui_duel',
   '\uD83C\uDF1F': 'prize_mod_points',
   '\uD83D\uDC51': 'prize_crown_role',
-  '\uD83C\uDFC6': 'trophy',
-  '\uD83D\uDD25': 'fire',
-  '\uD83C\uDFEE': 'bell',
-  '\u2694\uFE0F': 'duel',
-  '\u2694': 'duel',
+  '\uD83C\uDFC6': 'ui_trophy',
+  '\uD83D\uDD25': 'ui_fire',
+  '\uD83C\uDFEE': 'ui_bell',
+  '\u2694\uFE0F': 'ui_duel',
+  '\u2694': 'ui_duel',
   '\uD83D\uDCA0': 'prize_elite',
-  // Старые ключи иконок из v3.0 - v3.3
+  // Старые ключи v3.0 - v3.4
+  sakura: 'ui_sakura',
+  trophy: 'ui_trophy',
+  bell: 'ui_bell',
+  chest: 'ui_chest',
+  timer: 'ui_timer',
+  fire: 'ui_fire',
+  target: 'ui_target',
+  'level-up': 'ui_level_up',
+  duel: 'ui_duel',
+  mic: 'ui_mic',
   coin: 'prize_hanami_coin',
   shield: 'prize_warn_clear',
   crown: 'prize_crown_role',
@@ -125,30 +137,30 @@ const LEGACY_ICON_MAP = {
   heart: 'prize_master_shield',
   battlepass: 'prize_coupon',
   gamepad: 'prize_roulette',
-  voice: 'mic',
+  voice: 'ui_mic',
   'emoji-smile': 'prize_sticker',
   'emoji-laugh': 'prize_sticker',
   'emoji-wink': 'prize_sticker',
   'emoji-love': 'prize_master_shield',
   'emoji-cool': 'prize_elite',
-  'emoji-shock': 'fire',
-  'fire': 'fire',
-  'emoji-skull': 'duel',
+  'emoji-shock': 'ui_fire',
+  'emoji-angry': 'ui_fire',
+  'emoji-skull': 'ui_duel',
 };
 
 const CAT_META = {
-  reports: { label: 'Репорты', icon: 'target' },
-  calls: { label: 'Вызовы', icon: 'mic' },
+  reports: { label: 'Репорты', icon: 'ui_target' },
+  calls: { label: 'Вызовы', icon: 'ui_mic' },
   voice: { label: 'Войсы', icon: 'prize_kurilka' },
-  chat: { label: 'Чат', icon: 'bell' },
-  special: { label: 'Особые', icon: 'duel' },
+  chat: { label: 'Чат', icon: 'ui_bell' },
+  special: { label: 'Особые', icon: 'ui_duel' },
 };
 
 const ROLE_META = {
   administrator: { label: 'Administrator', icon: 'prize_crown_role' },
   curator: { label: 'Curator', icon: 'prize_warn_clear' },
   master: { label: 'Master', icon: 'prize_master_shield' },
-  moderator: { label: 'Moderator', icon: 'sakura' },
+  moderator: { label: 'Moderator', icon: 'ui_sakura' },
   owner: { label: 'Administrator', icon: 'prize_crown_role' },
   admin: { label: 'Curator', icon: 'prize_warn_clear' },
 };
@@ -177,13 +189,17 @@ function resolveIconKey(raw) {
   return 'prize_hanami_coin';
 }
 
-function iconHtml(rawKey, cls = 'ico ico-xs') {
+function iconSrc(rawKey) {
   const key = resolveIconKey(rawKey);
-  return `<img src="/static/assets/icons/${key}.png" class="${cls}" alt="" />`;
+  return `/static/assets/icons/${key}.png?v=${ICON_VERSION}`;
+}
+
+function iconHtml(rawKey, cls = 'ico ico-xs') {
+  return `<img src="${iconSrc(rawKey)}" class="${cls}" alt="" />`;
 }
 
 function roleBadgeHtml(roleKey) {
-  const meta = ROLE_META[roleKey] || { label: roleKey, icon: 'sakura' };
+  const meta = ROLE_META[roleKey] || { label: roleKey, icon: 'ui_sakura' };
   return `${iconHtml(meta.icon, 'ico')}<span>${escapeHtml(meta.label)}</span>`;
 }
 
@@ -266,7 +282,7 @@ function updateViewportScale() {
 function showToast(msg, type = 'info') {
   const box = document.getElementById('toast-container');
   if (!box) return;
-  const ico = type === 'success' ? 'sakura' : type === 'error' ? 'fire' : 'bell';
+  const ico = type === 'success' ? 'ui_sakura' : type === 'error' ? 'ui_fire' : 'ui_bell';
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.innerHTML = `${iconHtml(ico, 'ico ico-xs')}<span>${escapeHtml(msg)}</span>`;
@@ -298,7 +314,7 @@ function openActivityDialog({
     backdrop.innerHTML = `
       <div class="modal-box">
         <div class="section-title" style="margin-bottom:8px;">
-          ${iconHtml(danger ? 'fire' : 'prize_warn_clear', 'ico ico-md')}
+          ${iconHtml(danger ? 'ui_fire' : 'prize_warn_clear', 'ico ico-md')}
           <span>${escapeHtml(title)}</span>
         </div>
         <div class="muted" style="margin-bottom:14px;">${escapeHtml(message)}</div>
@@ -581,7 +597,7 @@ function renderAll() {
   } else if (!nextTier) {
     document.getElementById('bp-progress-fill').style.width = '100%';
     document.getElementById('bp-stage-text').textContent = 'Все уровни сезона открыты';
-    document.getElementById('bp-next-text').innerHTML = `${iconHtml('trophy', 'ico ico-xs')}<span>Максимум</span>`;
+    document.getElementById('bp-next-text').innerHTML = `${iconHtml('ui_trophy', 'ico ico-xs')}<span>Максимум</span>`;
   } else {
     const prevReq = prevTier ? Number(prevTier.required_xp) : 0;
     const span = Math.max(1, Number(nextTier.required_xp) - prevReq);
@@ -590,8 +606,8 @@ function renderAll() {
     const left = Math.max(0, Number(nextTier.required_xp) - user.xp);
 
     document.getElementById('bp-progress-fill').style.width = `${pct}%`;
-    document.getElementById('bp-stage-text').innerHTML = `${user.xp} / ${nextTier.required_xp} ${iconHtml('sakura', 'ico ico-xs')}`;
-    document.getElementById('bp-next-text').innerHTML = `До ${nextTier.tier} ур.: ${left} ${iconHtml('sakura', 'ico ico-xs')}`;
+    document.getElementById('bp-stage-text').innerHTML = `${user.xp} / ${nextTier.required_xp} ${iconHtml('ui_sakura', 'ico ico-xs')}`;
+    document.getElementById('bp-next-text').innerHTML = `До ${nextTier.tier} ур.: ${left} ${iconHtml('ui_sakura', 'ico ico-xs')}`;
   }
 
   const claimable = sortedRewards.filter(
@@ -655,11 +671,11 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
             ? 'is-current-target'
             : '';
 
-      let actionBtnHtml = `<button type="button" class="btn btn-ghost btn-sm" style="width:100%;" disabled>${UI_SVG.lock}<span>${reqXp}</span>${iconHtml('sakura', 'ico ico-xs')}</button>`;
+      let actionBtnHtml = `<button type="button" class="btn btn-ghost btn-sm" style="width:100%;" disabled>${UI_SVG.lock}<span>${reqXp}</span>${iconHtml('ui_sakura', 'ico ico-xs')}</button>`;
       if (claimed) {
         actionBtnHtml = `<button type="button" class="btn btn-success btn-sm" style="width:100%;" disabled>${UI_SVG.check}<span>Получено</span></button>`;
       } else if (unlocked) {
-        actionBtnHtml = `<button type="button" class="btn btn-crimson btn-pulse btn-sm" style="width:100%;" data-action="claim-reward" data-tier="${r.tier}">${iconHtml('chest', 'ico ico-xs')}<span>Забрать</span></button>`;
+        actionBtnHtml = `<button type="button" class="btn btn-crimson btn-pulse btn-sm" style="width:100%;" data-action="claim-reward" data-tier="${r.tier}">${iconHtml('ui_chest', 'ico ico-xs')}<span>Забрать</span></button>`;
       }
 
       const adminToolsHtml = isCuratorOrAdmin
@@ -714,7 +730,7 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
               <div class="rail-seg-fill" style="width:${rightFill}%"></div>
             </div>
             <div class="rail-node ${nodeClass}">${claimed ? UI_SVG.check : r.tier}</div>
-            <div class="rail-xp-label"><span>${reqXp}</span>${iconHtml('sakura', 'ico')}</div>
+            <div class="rail-xp-label"><span>${reqXp}</span>${iconHtml('ui_sakura', 'ico')}</div>
           </div>
         </div>
       `;
@@ -776,7 +792,7 @@ function renderTasks() {
 
   grid.innerHTML = filtered
     .map((t) => {
-      const cat = CAT_META[t.category] || { label: t.category, icon: 'duel' };
+      const cat = CAT_META[t.category] || { label: t.category, icon: 'ui_duel' };
       const modeLabel = t.is_daily ? 'Ежедневное' : t.repeatable ? 'Многоразовое' : 'Разовое';
       const dailyBadgeHtml = t.is_daily
         ? `<span class="daily-badge">${iconHtml('prize_booster_2x', 'ico ico-xs')}<span>Ежедневное</span></span>`
@@ -787,7 +803,7 @@ function renderTasks() {
         const isFull = t.slots_left <= 0;
         slotsBadgeHtml = `
           <span class="slots-badge ${isFull ? 'slots-full' : ''}">
-            ${iconHtml('fire', 'ico ico-xs')}
+            ${iconHtml('ui_fire', 'ico ico-xs')}
             <span>Мест: ${t.occupied_slots}/${t.max_slots}</span>
           </span>
         `;
@@ -796,11 +812,11 @@ function renderTasks() {
       let timerHtml = '';
       if (t.expires_at) {
         if (t.is_expired) {
-          timerHtml = `<div class="timer-strip timer-expired"><span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Срок истёк</span></span></div>`;
+          timerHtml = `<div class="timer-strip timer-expired"><span class="timer-strip-left">${iconHtml('ui_timer', 'ico ico-xs')}<span>Срок истёк</span></span></div>`;
         } else {
           timerHtml = `
             <div class="timer-strip">
-              <span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Осталось:</span></span>
+              <span class="timer-strip-left">${iconHtml('ui_timer', 'ico ico-xs')}<span>Осталось:</span></span>
               <strong data-countdown="${escapeAttr(t.expires_at)}" data-kind="expire">--:--:--</strong>
             </div>
           `;
@@ -808,7 +824,7 @@ function renderTasks() {
       } else if (t.is_daily && t.daily_reset_at) {
         timerHtml = `
           <div class="timer-strip timer-daily">
-            <span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Сброс через:</span></span>
+            <span class="timer-strip-left">${iconHtml('ui_timer', 'ico ico-xs')}<span>Сброс через:</span></span>
             <strong data-countdown="${escapeAttr(t.daily_reset_at)}" data-kind="daily">--:--:--</strong>
           </div>
         `;
@@ -827,7 +843,7 @@ function renderTasks() {
                 ${dailyBadgeHtml}
                 ${slotsBadgeHtml}
               </div>
-              <span class="reward-tag">+${t.reward} ${iconHtml('sakura', 'ico ico-xs')}</span>
+              <span class="reward-tag">+${t.reward} ${iconHtml('ui_sakura', 'ico ico-xs')}</span>
             </div>
             <div style="font-weight:800;font-size:15px;margin-bottom:5px;color:#fff;">${escapeHtml(t.title)}</div>
             <div class="muted" style="font-size:12.5px;">${escapeHtml(t.description)}</div>
@@ -849,11 +865,11 @@ function renderMySubmissions(my_submissions) {
   el.innerHTML = my_submissions
     .map((s) => {
       const stMap = {
-        pending: ['st-pending', 'timer', 'На проверке'],
-        approved: ['st-approved', 'sakura', `Одобрено (+${s.task_reward})`],
-        rejected: ['st-rejected', 'fire', 'Отклонено'],
+        pending: ['st-pending', 'ui_timer', 'На проверке'],
+        approved: ['st-approved', 'ui_sakura', `Одобрено (+${s.task_reward})`],
+        rejected: ['st-rejected', 'ui_fire', 'Отклонено'],
       };
-      const [cls, ico, label] = stMap[s.status] || ['st-pending', 'timer', s.status];
+      const [cls, ico, label] = stMap[s.status] || ['st-pending', 'ui_timer', s.status];
       return `
         <div class="list-item">
           <div>
@@ -882,8 +898,8 @@ function renderLeaderboard(leaderboard) {
   spotlightBox.innerHTML = `
     <div class="spotlight-banner">
       <div class="spotlight-pills">
-        <span class="banner-pill pill-crimson">${iconHtml('fire', 'ico ico-xs')}<span>#Самый активный</span></span>
-        <span class="banner-pill">${iconHtml('sakura', 'ico ico-xs')}<span>#Сезон Ханами</span></span>
+        <span class="banner-pill pill-crimson">${iconHtml('ui_fire', 'ico ico-xs')}<span>#Самый активный</span></span>
+        <span class="banner-pill">${iconHtml('ui_sakura', 'ico ico-xs')}<span>#Сезон Ханами</span></span>
       </div>
       <div class="spotlight-grid">
         <div class="spotlight-user-box">
@@ -899,7 +915,7 @@ function renderLeaderboard(leaderboard) {
         </div>
         <div class="spotlight-score-box">
           <div class="spotlight-score-val">${top1.xp}</div>
-          <div class="spotlight-score-sub">${iconHtml('sakura', 'ico ico-xs')}<span>Валюта • Сакура</span></div>
+          <div class="spotlight-score-sub">${iconHtml('ui_sakura', 'ico ico-xs')}<span>Валюта • Сакура</span></div>
         </div>
       </div>
     </div>
@@ -920,7 +936,7 @@ function renderLeaderboard(leaderboard) {
         <div style="display:flex;align-items:center;gap:6px;">
           <span class="muted">Ур. ${item.level} •</span>
           <strong style="color:var(--crimson-soft);">${item.xp}</strong>
-          ${iconHtml('sakura', 'ico ico-xs')}
+          ${iconHtml('ui_sakura', 'ico ico-xs')}
         </div>
       </div>
     `
@@ -955,7 +971,7 @@ function renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator) {
               </div>
               <div style="font-weight:700;color:var(--crimson-soft);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <span>${escapeHtml(s.task_title)} (+${s.task_reward})</span>
-                ${iconHtml('sakura', 'ico ico-xs')}
+                ${iconHtml('ui_sakura', 'ico ico-xs')}
               </div>
               <div style="font-size:12.5px;margin-top:4px;word-break:break-all;">Пруф: <strong>${escapeHtml(s.proof)}</strong></div>
               ${s.comment ? `<div class="muted" style="font-size:12px;">Комментарий: ${escapeHtml(s.comment)}</div>` : ''}
@@ -1066,12 +1082,12 @@ function renderIconPicker(selectedKey) {
   const resolved = resolveIconKey(selectedKey);
   document.getElementById('reward-icon').value = resolved;
   const preview = document.getElementById('reward-modal-preview-ico');
-  if (preview) preview.src = `/static/assets/icons/${resolved}.png`;
+  if (preview) preview.src = iconSrc(resolved);
 
   grid.innerHTML = getIconList().map(
     (ic) => `
       <button type="button" class="icon-pick-btn ${ic.key === resolved ? 'selected' : ''}" data-pick-icon="${ic.key}" title="${escapeAttr(ic.label)}">
-        <img src="/static/assets/icons/${ic.key}.png" alt="${escapeAttr(ic.label)}" />
+        <img src="${iconSrc(ic.key)}" alt="${escapeAttr(ic.label)}" />
       </button>
     `
   ).join('');
@@ -1081,7 +1097,7 @@ function selectRewardIcon(key) {
   const resolved = resolveIconKey(key);
   document.getElementById('reward-icon').value = resolved;
   const preview = document.getElementById('reward-modal-preview-ico');
-  if (preview) preview.src = `/static/assets/icons/${resolved}.png`;
+  if (preview) preview.src = iconSrc(resolved);
   document.querySelectorAll('#icon-picker-grid .icon-pick-btn').forEach((btn) => {
     btn.classList.toggle('selected', btn.dataset.pickIcon === resolved);
   });
