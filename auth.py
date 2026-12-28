@@ -1,19 +1,14 @@
 import os
-import secrets
-from urllib.parse import urlencode
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from database import get_db, log_audit, utcnow_iso
 from webhooks import send_discord_webhook
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-SESSION_COOKIE = "hanami_bp_session"
-OAUTH_STATE_COOKIE = "hanami_oauth_state"
 SESSION_MAX_AGE = 60 * 60 * 24 * 14  # 14 days
 
 ROLE_DISPLAY = {
@@ -39,9 +34,13 @@ def get_administrator_discord_id() -> str:
     )
 
 
+def get_discord_client_id() -> str:
+    return os.getenv("DISCORD_CLIENT_ID", "").strip()
+
+
 def get_serializer() -> URLSafeTimedSerializer:
     secret = os.getenv("SESSION_SECRET", "dev-insecure-secret-change-me")
-    return URLSafeTimedSerializer(secret_key=secret, salt="hanami-bp-auth-v1")
+    return URLSafeTimedSerializer(secret_key=secret, salt="hanami-bp-activity-v1")
 
 
 def is_dev_mode() -> bool:
@@ -49,33 +48,24 @@ def is_dev_mode() -> bool:
 
 
 def is_oauth_configured() -> bool:
-    cid = os.getenv("DISCORD_CLIENT_ID", "").strip()
+    cid = get_discord_client_id()
     csec = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
     return bool(cid and csec and cid != "your_discord_client_id_here")
+
+
+def create_session_token(discord_id: str) -> str:
+    return get_serializer().dumps({"discord_id": discord_id})
 
 
 def build_discord_avatar(discord_id: str, avatar_hash: str | None) -> str:
     if avatar_hash:
         ext = "gif" if avatar_hash.startswith("a_") else "png"
-        return f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar_hash}.{ext}?size=128"
+        return f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar_hash}.{ext}?size=256"
     try:
         idx = (int(discord_id) >> 22) % 6
     except ValueError:
         idx = 0
     return f"https://cdn.discordapp.com/embed/avatars/{idx}.png"
-
-
-def set_session_cookie(response: Response, discord_id: str) -> None:
-    token = get_serializer().dumps({"discord_id": discord_id})
-    secure_cookie = os.getenv("DISCORD_REDIRECT_URI", "").startswith("https://")
-    response.set_cookie(
-        key=SESSION_COOKIE,
-        value=token,
-        max_age=SESSION_MAX_AGE,
-        httponly=True,
-        samesite="lax",
-        secure=secure_cookie,
-    )
 
 
 async def upsert_discord_user(
@@ -138,14 +128,24 @@ async def upsert_discord_user(
 
 
 async def get_current_user(request: Request) -> dict:
-    token = request.cookies.get(SESSION_COOKIE)
+    auth_header = request.headers.get("Authorization", "")
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+
     if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Требуется авторизация через Discord")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Требуется запуск внутри Discord Activity",
+        )
     try:
         data = get_serializer().loads(token, max_age=SESSION_MAX_AGE)
         discord_id = data.get("discord_id")
     except (BadSignature, SignatureExpired):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Сессия истекла, войдите заново")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Сессия истекла, перезапустите Activity",
+        )
 
     db = await get_db()
     try:
@@ -175,39 +175,20 @@ async def require_administrator(user: dict = Depends(get_current_user)) -> dict:
     return user
 
 
-@router.get("/discord/login")
-async def discord_login():
+class ActivityTokenRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=256)
+
+
+@router.post("/activity/token")
+async def exchange_activity_token(payload: ActivityTokenRequest):
     if not is_oauth_configured():
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Discord OAuth2 не настроен в переменных окружения (заполни DISCORD_CLIENT_ID и DISCORD_CLIENT_SECRET)",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="DISCORD_CLIENT_ID или DISCORD_CLIENT_SECRET не настроены на сервере",
         )
-    state = secrets.token_urlsafe(24)
-    params = {
-        "client_id": os.getenv("DISCORD_CLIENT_ID", "").strip(),
-        "redirect_uri": os.getenv("DISCORD_REDIRECT_URI", "http://localhost:8000/auth/discord/callback").strip(),
-        "response_type": "code",
-        "scope": "identify",
-        "state": state,
-        "prompt": "none",
-    }
-    url = f"https://discord.com/api/oauth2/authorize?{urlencode(params)}"
-    resp = RedirectResponse(url=url, status_code=302)
-    resp.set_cookie(key=OAUTH_STATE_COOKIE, value=state, max_age=300, httponly=True, samesite="lax")
-    return resp
 
-
-@router.get("/discord/callback")
-async def discord_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None):
-    if error:
-        return RedirectResponse(url=f"/?auth_error={error}", status_code=302)
-    expected_state = request.cookies.get(OAUTH_STATE_COOKIE)
-    if not code or not state or not expected_state or state != expected_state:
-        return RedirectResponse(url="/?auth_error=invalid_state", status_code=302)
-
-    client_id = os.getenv("DISCORD_CLIENT_ID", "").strip()
+    client_id = get_discord_client_id()
     client_secret = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
-    redirect_uri = os.getenv("DISCORD_REDIRECT_URI", "http://localhost:8000/auth/discord/callback").strip()
 
     async with httpx.AsyncClient(timeout=10.0) as client:
         token_resp = await client.post(
@@ -216,21 +197,26 @@ async def discord_callback(request: Request, code: str | None = None, state: str
                 "client_id": client_id,
                 "client_secret": client_secret,
                 "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": redirect_uri,
+                "code": payload.code,
             },
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         if token_resp.status_code != 200:
-            return RedirectResponse(url="/?auth_error=token_exchange_failed", status_code=302)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Ошибка обмена кода Discord ({token_resp.status_code})",
+            )
 
         access_token = token_resp.json().get("access_token")
+        if not access_token:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Discord не вернул access_token")
+
         me_resp = await client.get(
             "https://discord.com/api/users/@me",
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if me_resp.status_code != 200:
-            return RedirectResponse(url="/?auth_error=profile_fetch_failed", status_code=302)
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Не удалось получить профиль Discord")
 
         profile = me_resp.json()
 
@@ -240,17 +226,20 @@ async def discord_callback(request: Request, code: str | None = None, state: str
     avatar_url = build_discord_avatar(discord_id, profile.get("avatar"))
 
     user = await upsert_discord_user(discord_id, username, global_name, avatar_url)
+    session_token = create_session_token(discord_id)
+
     role_label = ROLE_DISPLAY.get(user["role"], user["role"])
     await send_discord_webhook(
-        "🔐 Вход в панель Баттл-пасса",
-        f"**{user['global_name']}** (`{user['username']}`, ID: `{discord_id}`) авторизовался с ролью **{role_label}**.",
-        color=0x00D2FF,
+        "🌸 Вход в Hanami Activity",
+        f"**{user['global_name']}** (`{user['username']}`, ID: `{discord_id}`) открыл Баттл-пасс с ролью **{role_label}**.",
+        color=0xE6193C,
     )
 
-    resp = RedirectResponse(url="/", status_code=302)
-    resp.delete_cookie(OAUTH_STATE_COOKIE)
-    set_session_cookie(resp, discord_id)
-    return resp
+    return {
+        "access_token": access_token,
+        "session_token": session_token,
+        "user": user,
+    }
 
 
 class DevLoginRequest(BaseModel):
@@ -258,7 +247,7 @@ class DevLoginRequest(BaseModel):
 
 
 @router.post("/dev-login")
-async def dev_login(payload: DevLoginRequest, response: Response):
+async def dev_login(payload: DevLoginRequest):
     if not is_dev_mode():
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="DEV_MODE отключён")
 
@@ -274,11 +263,5 @@ async def dev_login(payload: DevLoginRequest, response: Response):
     did, uname, gname, role = presets[norm]
     avatar_url = build_discord_avatar(did, None)
     user = await upsert_discord_user(did, uname, gname, avatar_url, forced_role=role)
-    set_session_cookie(response, did)
-    return {"ok": True, "user": user}
-
-
-@router.post("/logout")
-async def logout(response: Response):
-    response.delete_cookie(SESSION_COOKIE)
-    return {"ok": True}
+    session_token = create_session_token(did)
+    return {"ok": True, "session_token": session_token, "user": user}

@@ -21,6 +21,7 @@ from auth import (
     require_administrator,
     require_curator,
     router as auth_router,
+    get_discord_client_id,
 )
 from database import (
     MSK_TZ,
@@ -191,6 +192,7 @@ async def get_public_config():
     return {
         "dev_mode": is_dev_mode(),
         "oauth_configured": is_oauth_configured(),
+        "discord_client_id": get_discord_client_id(),
     }
 
 

@@ -1,4 +1,7 @@
 let appState = null;
+let sessionToken = null;
+let discordSdk = null;
+let activeParticipants = [];
 let currentFilter = 'all';
 let draggedTier = null;
 let countdownTimer = null;
@@ -15,10 +18,15 @@ const CAT_LABELS = {
 const ROLE_LABELS = {
   administrator: '👑 Administrator',
   curator: '🛡️ Curator',
-  moderator: '❄️ Moderator',
+  moderator: '🌸 Moderator',
   owner: '👑 Administrator',
   admin: '🛡️ Curator',
 };
+
+function isRunningInDiscord() {
+  const params = new URLSearchParams(window.location.search);
+  return params.has('frame_id');
+}
 
 function showToast(msg, type = 'info') {
   const box = document.getElementById('toast-container');
@@ -29,13 +37,80 @@ function showToast(msg, type = 'info') {
   setTimeout(() => el.remove(), 3800);
 }
 
-async function api(url, options = {}) {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
+// Внутриигровые замены confirm() / prompt() — системные диалоги в Discord Activity заблокированы
+function openActivityDialog({ title, message, mode = 'confirm', placeholder = '', confirmText = 'Подтвердить', danger = false }) {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop open';
+    backdrop.style.zIndex = '120';
+
+    const inputHtml =
+      mode === 'prompt'
+        ? `<div class="form-group">
+             <input id="activity-dialog-input" type="text" placeholder="${escapeAttr(placeholder)}" />
+           </div>`
+        : '';
+
+    backdrop.innerHTML = `
+      <div class="modal-box">
+        <div class="section-title" style="margin-bottom:8px;">${escapeHtml(title)}</div>
+        <div class="muted" style="margin-bottom:16px;">${escapeHtml(message)}</div>
+        ${inputHtml}
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn btn-ghost" data-dialog-cancel>Отмена</button>
+          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-dialog-ok>${escapeHtml(confirmText)}</button>
+        </div>
+      </div>
+    `;
+
+    const cleanup = (result) => {
+      backdrop.remove();
+      resolve(result);
+    };
+
+    backdrop.querySelector('[data-dialog-cancel]').addEventListener('click', () => {
+      cleanup(mode === 'prompt' ? null : false);
+    });
+
+    backdrop.querySelector('[data-dialog-ok]').addEventListener('click', () => {
+      if (mode === 'prompt') {
+        const val = backdrop.querySelector('#activity-dialog-input')?.value || '';
+        cleanup(val);
+      } else {
+        cleanup(true);
+      }
+    });
+
+    document.body.appendChild(backdrop);
+    const inputEl = backdrop.querySelector('#activity-dialog-input');
+    if (inputEl) {
+      inputEl.focus();
+      inputEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          cleanup(inputEl.value || '');
+        }
+      });
+    }
   });
+}
+
+async function api(url, options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
+  if (sessionToken) {
+    headers['Authorization'] = `Bearer ${sessionToken}`;
+  }
+
+  const res = await fetch(url, {
+    ...options,
+    headers,
+  });
+
   if (res.status === 401) {
-    showLoginScreen();
+    showLoginScreen('Сессия неактивна. Перезапустите Discord Activity.');
     throw new Error('Unauthorized');
   }
   const data = await res.json().catch(() => ({}));
@@ -45,40 +120,101 @@ async function api(url, options = {}) {
   return data;
 }
 
+async function bootDiscordActivity(clientId) {
+  const { DiscordSDK } = await import('/static/vendor/discord-sdk.mjs');
+  discordSdk = new DiscordSDK(clientId);
+  await discordSdk.ready();
+
+  const { code } = await discordSdk.commands.authorize({
+    client_id: clientId,
+    response_type: 'code',
+    state: '',
+    prompt: 'none',
+    scope: ['identify'],
+  });
+
+  const tokenData = await api('/auth/activity/token', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
+
+  sessionToken = tokenData.session_token;
+
+  await discordSdk.commands.authenticate({
+    access_token: tokenData.access_token,
+  });
+
+  // Подписка на список участников, которые сейчас в этой же Activity
+  try {
+    const res = await discordSdk.commands.getInstanceConnectedParticipants();
+    activeParticipants = res?.participants || [];
+    discordSdk.subscribe('ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE', (event) => {
+      activeParticipants = event?.participants || [];
+    });
+  } catch (_) {
+    // Не критично, если канал не поддерживает участников
+  }
+}
+
 async function init() {
   initSnow();
   startCountdownLoop();
 
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('auth_error')) {
-    const errEl = document.getElementById('auth-error-banner');
-    errEl.textContent = `Ошибка авторизации Discord: ${params.get('auth_error')}`;
-    errEl.classList.remove('hidden');
-    window.history.replaceState({}, '', '/');
+  const cfg = await api('/api/config').catch(() => ({
+    dev_mode: false,
+    oauth_configured: false,
+    discord_client_id: '',
+  }));
+
+  // Скрываем старую браузерную кнопку OAuth — работаем строго под Activity
+  const oauthBtn = document.getElementById('discord-oauth-btn');
+  if (oauthBtn) oauthBtn.classList.add('hidden');
+  const oauthHint = document.getElementById('oauth-hint');
+  if (oauthHint) oauthHint.classList.add('hidden');
+
+  if (isRunningInDiscord()) {
+    try {
+      if (!cfg.discord_client_id) {
+        throw new Error('DISCORD_CLIENT_ID не задан на сервере');
+      }
+      await bootDiscordActivity(cfg.discord_client_id);
+      await refreshState();
+      return;
+    } catch (err) {
+      console.error('Activity boot error:', err);
+      showLoginScreen(`Не удалось запустить Discord Activity: ${err.message}`);
+      return;
+    }
   }
 
-  const cfg = await api('/api/config').catch(() => ({ dev_mode: true, oauth_configured: false }));
+  // Открыто в обычном браузере вне Discord
   if (cfg.dev_mode) {
     document.getElementById('dev-login-section').classList.remove('hidden');
+    showLoginScreen('Режим локальной разработки (вне Discord). Выбери тестовую роль ниже.');
+  } else {
+    showLoginScreen(
+      'Это приложение работает только как Discord Activity. Запусти его через кнопку активностей на сервере Hanami.'
+    );
   }
-  if (!cfg.oauth_configured) {
-    document.getElementById('oauth-hint').classList.remove('hidden');
-  }
-
-  await refreshState();
 }
 
-function showLoginScreen() {
+function showLoginScreen(message = '') {
   document.getElementById('login-screen').classList.remove('hidden');
   document.getElementById('main-app').classList.add('hidden');
+  const errEl = document.getElementById('auth-error-banner');
+  if (errEl && message) {
+    errEl.textContent = message;
+    errEl.classList.remove('hidden');
+  }
 }
 
 async function devLogin(role) {
   try {
-    await api('/auth/dev-login', {
+    const res = await api('/auth/dev-login', {
       method: 'POST',
       body: JSON.stringify({ role }),
     });
+    sessionToken = res.session_token;
     await refreshState();
     showToast('Вход выполнен в режиме разработчика', 'success');
   } catch (e) {
@@ -87,8 +223,8 @@ async function devLogin(role) {
 }
 
 async function logout() {
-  await api('/auth/logout', { method: 'POST' }).catch(() => {});
-  showLoginScreen();
+  sessionToken = null;
+  showLoginScreen('Вы вышли из сессии.');
 }
 
 async function refreshState() {
@@ -100,7 +236,7 @@ async function refreshState() {
     renderAll();
     updateCountdowns();
   } catch (e) {
-    // 401 already switches to login screen
+    // 401 уже обработан в api()
   }
 }
 
@@ -169,7 +305,8 @@ function renderAll() {
   roleBadge.className = `role-badge role-${user.role}`;
 
   // Role-based tab visibility
-  const isCuratorOrAdmin = user.role === 'curator' || user.role === 'administrator' || user.role === 'admin' || user.role === 'owner';
+  const isCuratorOrAdmin =
+    user.role === 'curator' || user.role === 'administrator' || user.role === 'admin' || user.role === 'owner';
   const isAdministrator = user.role === 'administrator' || user.role === 'owner';
   document.getElementById('tab-btn-admin').classList.toggle('hidden', !isCuratorOrAdmin);
   document.getElementById('tab-btn-owner').classList.toggle('hidden', !isAdministrator);
@@ -505,9 +642,15 @@ async function saveRewardTier(e) {
 }
 
 async function deleteRewardTier(tier) {
-  if (!confirm(`Удалить уровень ${tier} из Баттл-пасса? Последующие уровни сдвинутся по порядку.`)) {
-    return;
-  }
+  const confirmed = await openActivityDialog({
+    title: `Удалить уровень ${tier}?`,
+    message: 'Последующие уровни Баттл-пасса сдвинутся по порядку.',
+    mode: 'confirm',
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!confirmed) return;
+
   try {
     await api(`/api/admin/rewards/${tier}`, { method: 'DELETE' });
     showToast(`Уровень ${tier} удалён`, 'success');
@@ -704,7 +847,16 @@ async function claimReward(tier) {
 async function reviewSub(subId, action) {
   let review_note = '';
   if (action === 'reject') {
-    review_note = prompt('Причина отклонения (необязательно):') || '';
+    const res = await openActivityDialog({
+      title: 'Отклонить заявку',
+      message: 'Укажи причину отклонения (необязательно):',
+      mode: 'prompt',
+      placeholder: 'Например: нет скриншота доказательства',
+      confirmText: 'Отклонить',
+      danger: true,
+    });
+    if (res === null) return;
+    review_note = res;
   }
   try {
     await api(`/api/admin/submissions/${subId}/review`, {
