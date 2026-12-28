@@ -1,3 +1,4 @@
+import json
 import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -18,6 +19,47 @@ ROLE_DISPLAY = {
     "moderator": "Moderator",
 }
 
+DELEGATABLE_PERMISSIONS = (
+    "review_submissions",
+    "manage_tasks",
+    "manage_rewards",
+    "adjust_xp",
+)
+
+PERMISSION_LABELS = {
+    "review_submissions": "Проверка отчётов",
+    "manage_tasks": "Управление заданиями",
+    "manage_rewards": "Управление наградами",
+    "adjust_xp": "Начисление / списание Сакуры",
+}
+
+ROLE_DEFAULT_PERMISSIONS = {
+    "administrator": {
+        "review_submissions": True,
+        "manage_tasks": True,
+        "manage_rewards": True,
+        "adjust_xp": True,
+    },
+    "curator": {
+        "review_submissions": True,
+        "manage_tasks": True,
+        "manage_rewards": True,
+        "adjust_xp": False,
+    },
+    "master": {
+        "review_submissions": True,
+        "manage_tasks": False,
+        "manage_rewards": False,
+        "adjust_xp": False,
+    },
+    "moderator": {
+        "review_submissions": False,
+        "manage_tasks": False,
+        "manage_rewards": False,
+        "adjust_xp": False,
+    },
+}
+
 
 def normalize_role(role: str | None) -> str:
     val = (role or "moderator").strip().lower()
@@ -28,6 +70,36 @@ def normalize_role(role: str | None) -> str:
     if val in ("master", "мастер"):
         return "master"
     return "moderator"
+
+
+def parse_custom_permissions(raw: str | dict | None) -> dict[str, bool]:
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        data = raw
+    else:
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+    if not isinstance(data, dict):
+        return {}
+    clean: dict[str, bool] = {}
+    for k, v in data.items():
+        if k in DELEGATABLE_PERMISSIONS and isinstance(v, bool):
+            clean[k] = v
+    return clean
+
+
+def compute_effective_permissions(role: str | None, raw_overrides: str | dict | None = None) -> dict[str, bool]:
+    norm = normalize_role(role)
+    base = dict(ROLE_DEFAULT_PERMISSIONS.get(norm, ROLE_DEFAULT_PERMISSIONS["moderator"]))
+    if norm == "administrator":
+        return {k: True for k in DELEGATABLE_PERMISSIONS}
+    overrides = parse_custom_permissions(raw_overrides)
+    for k, v in overrides.items():
+        base[k] = v
+    return base
 
 
 def get_administrator_discord_id() -> str:
@@ -71,6 +143,15 @@ def build_discord_avatar(discord_id: str, avatar_hash: str | None) -> str:
     return f"https://cdn.discordapp.com/embed/avatars/{idx}.png"
 
 
+def enrich_user_auth_dict(row_dict: dict) -> dict:
+    user_dict = dict(row_dict)
+    role = normalize_role(user_dict.get("role"))
+    user_dict["role"] = role
+    user_dict["custom_permissions"] = parse_custom_permissions(user_dict.get("permissions"))
+    user_dict["effective_permissions"] = compute_effective_permissions(role, user_dict.get("permissions"))
+    return user_dict
+
+
 async def upsert_discord_user(
     discord_id: str,
     username: str,
@@ -112,8 +193,8 @@ async def upsert_discord_user(
 
             await db.execute(
                 """
-                INSERT INTO users (discord_id, username, global_name, avatar_url, role, xp, claimed_tiers, created_at, last_login)
-                VALUES (?, ?, ?, ?, ?, 0, '[]', ?, ?)
+                INSERT INTO users (discord_id, username, global_name, avatar_url, role, xp, claimed_tiers, permissions, created_at, last_login)
+                VALUES (?, ?, ?, ?, ?, 0, '[]', '{}', ?, ?)
                 """,
                 (discord_id, username, global_name or username, avatar_url, role, now, now),
             )
@@ -123,9 +204,7 @@ async def upsert_discord_user(
         await db.commit()
         cur = await db.execute("SELECT * FROM users WHERE discord_id = ?", (discord_id,))
         row = await cur.fetchone()
-        user_dict = dict(row)
-        user_dict["role"] = normalize_role(user_dict.get("role"))
-        return user_dict
+        return enrich_user_auth_dict(dict(row))
     finally:
         await db.close()
 
@@ -156,19 +235,27 @@ async def get_current_user(request: Request) -> dict:
         user = await cur.fetchone()
         if not user:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пользователь не найден")
-        user_dict = dict(user)
-        user_dict["role"] = normalize_role(user_dict.get("role"))
-        return user_dict
+        return enrich_user_auth_dict(dict(user))
     finally:
         await db.close()
 
 
-async def require_reviewer(user: dict = Depends(get_current_user)) -> dict:
-    if user["role"] not in ("master", "curator", "administrator"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Недостаточно прав (нужен Master, Curator или Administrator)",
-        )
+def require_permission(perm_key: str):
+    async def _checker(user: dict = Depends(get_current_user)) -> dict:
+        if user["role"] == "administrator":
+            return user
+        if not user.get("effective_permissions", {}).get(perm_key, False):
+            label = PERMISSION_LABELS.get(perm_key, perm_key)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Недостаточно прав (требуется доступ: {label})",
+            )
+        return user
+
+    return _checker
+
+
+async def require_reviewer(user: dict = Depends(require_permission("review_submissions"))) -> dict:
     return user
 
 

@@ -104,26 +104,6 @@ input, textarea, select {
   background-size: 100% 100%, 100% 100%, 100% 100%, 20px 20px, 100% 100%;
 }
 
-.bg-sakura {
-  position: fixed;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.78;
-  filter: drop-shadow(0 0 28px rgba(230, 25, 60, 0.35));
-}
-.bg-sakura-left {
-  top: -30px;
-  left: -40px;
-  width: min(460px, 42vw);
-}
-.bg-sakura-right {
-  bottom: -45px;
-  right: -50px;
-  width: min(420px, 38vw);
-  transform: scaleX(-1) rotate(12deg);
-  opacity: 0.48;
-}
-
 #sakura-canvas {
   position: fixed;
   inset: 0;
@@ -811,15 +791,17 @@ body.is-pip .bp-scroll-hint { display: none; }
 .bp-card.state-claimed::before { background: var(--green); }
 
 .bp-card.is-epic {
-  border-color: rgba(255, 209, 102, 0.55);
-  background: linear-gradient(175deg, rgba(52, 16, 30, 0.95) 0%, rgba(19, 10, 18, 0.98) 100%);
-  box-shadow: 0 0 26px rgba(255, 209, 102, 0.16);
+  --tier-accent: #ffd166;
+  --tier-accent-rgb: 255, 209, 102;
+  border-color: rgba(var(--tier-accent-rgb), 0.62);
+  background: linear-gradient(175deg, rgba(var(--tier-accent-rgb), 0.16) 0%, rgba(16, 10, 19, 0.97) 58%, rgba(11, 8, 15, 0.99) 100%);
+  box-shadow: 0 0 26px rgba(var(--tier-accent-rgb), 0.2);
 }
 .bp-card.is-epic::before {
-  background: linear-gradient(90deg, var(--gold), var(--crimson-bright), var(--gold));
+  background: linear-gradient(90deg, rgba(var(--tier-accent-rgb), 0.7), var(--tier-accent), rgba(var(--tier-accent-rgb), 0.7));
 }
 .bp-card.is-epic.state-ready {
-  box-shadow: 0 0 34px rgba(255, 209, 102, 0.35), 0 0 24px rgba(230, 25, 60, 0.4);
+  box-shadow: 0 0 34px rgba(var(--tier-accent-rgb), 0.42), inset 0 0 22px rgba(var(--tier-accent-rgb), 0.14);
 }
 
 .bp-card.dragging { opacity: 0.4; transform: scale(0.95); }
@@ -848,8 +830,13 @@ body.is-pip .bp-scroll-hint { display: none; }
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-muted);
 }
-.bp-card.is-epic .bp-rarity-tag { background: rgba(255, 209, 102, 0.2); color: var(--gold); }
 .bp-card.state-ready .bp-rarity-tag { background: rgba(255, 46, 85, 0.25); color: #ffc2ce; }
+.bp-card.is-epic .bp-rarity-tag {
+  background: rgba(var(--tier-accent-rgb), 0.2);
+  border: 1px solid rgba(var(--tier-accent-rgb), 0.55);
+  color: var(--tier-accent);
+  text-shadow: 0 0 10px rgba(var(--tier-accent-rgb), 0.45);
+}
 
 .bp-admin-tools { display: flex; gap: 4px; z-index: 3; }
 
@@ -864,7 +851,7 @@ body.is-pip .bp-scroll-hint { display: none; }
   justify-content: center;
 }
 .bp-card.is-epic .bp-card-icon-wrap {
-  background: radial-gradient(circle, rgba(255, 209, 102, 0.25) 0%, rgba(230, 25, 60, 0.12) 70%);
+  background: radial-gradient(circle, rgba(var(--tier-accent-rgb), 0.28) 0%, rgba(var(--tier-accent-rgb), 0.05) 70%);
 }
 
 .bp-card-body { text-align: center; margin-bottom: 10px; }
@@ -1594,4 +1581,167 @@ body.is-mobile-portrait .toast-container {
   background: rgba(255, 209, 102, 0.22);
   border-color: var(--gold);
   color: #fff;
+}
+
+
+/* =========================================
+   CUSTOM RARITY BADGE PICKER & PREVIEW
+   ========================================= */
+.badge-custom-box {
+  background: rgba(8, 5, 13, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.badge-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.badge-preset-chip {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 4px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--chip-c, #ffd166);
+  color: var(--chip-c, #ffd166);
+  transition: all 0.14s ease;
+}
+.badge-preset-chip:hover {
+  background: var(--chip-c, #ffd166);
+  color: #0b070e;
+}
+
+.form-row-badge {
+  display: grid;
+  grid-template-columns: 1fr 78px;
+  gap: 10px;
+  align-items: end;
+}
+
+.color-picker-wrap input[type="color"] {
+  width: 100%;
+  height: 40px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(7, 5, 11, 0.92);
+  cursor: pointer;
+}
+
+.badge-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+.custom-preview-pill {
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+/* =========================================
+   PER-USER GRANULAR PERMISSIONS UI
+   ========================================= */
+.perms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.perm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: rgba(9, 7, 14, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 11px 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.perm-row:hover {
+  border-color: var(--border-crimson);
+}
+
+.perm-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.perm-info strong {
+  font-size: 13.5px;
+  color: #fff;
+}
+.perm-default-hint {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--gold);
+  margin-top: 2px;
+}
+
+.perm-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 44px;
+  height: 24px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.perm-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.18s ease;
+}
+.perm-switch:checked {
+  background: var(--crimson-bright);
+  border-color: #ff7a92;
+  box-shadow: 0 0 12px rgba(255, 46, 85, 0.45);
+}
+.perm-switch:checked::after {
+  transform: translateX(20px);
+}
+
+.perm-override-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.perm-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.perm-chip-grant {
+  background: rgba(56, 229, 154, 0.16);
+  color: var(--green);
+  border: 1px solid rgba(56, 229, 154, 0.35);
+}
+.perm-chip-revoke {
+  background: rgba(230, 25, 60, 0.2);
+  color: #ff8ca1;
+  border: 1px solid rgba(255, 46, 85, 0.38);
 }

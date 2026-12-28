@@ -72,6 +72,7 @@ async def init_db() -> None:
                     role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('administrator', 'curator', 'master', 'moderator')),
                     xp INTEGER NOT NULL DEFAULT 0,
                     claimed_tiers TEXT NOT NULL DEFAULT '[]',
+                    permissions TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL,
                     last_login TEXT NOT NULL
                 );
@@ -106,6 +107,7 @@ async def init_db() -> None:
                 role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('administrator', 'curator', 'master', 'moderator')),
                 xp INTEGER NOT NULL DEFAULT 0,
                 claimed_tiers TEXT NOT NULL DEFAULT '[]',
+                permissions TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL,
                 last_login TEXT NOT NULL
             );
@@ -144,9 +146,11 @@ async def init_db() -> None:
                 tier INTEGER PRIMARY KEY,
                 title TEXT NOT NULL,
                 description TEXT NOT NULL,
-                icon TEXT NOT NULL DEFAULT 'chest',
+                icon TEXT NOT NULL DEFAULT 'prize_hanami_coin',
                 required_xp INTEGER NOT NULL DEFAULT 100 CHECK (required_xp >= 0),
-                is_premium INTEGER NOT NULL DEFAULT 0
+                is_premium INTEGER NOT NULL DEFAULT 0,
+                badge_text TEXT NOT NULL DEFAULT '',
+                badge_color TEXT NOT NULL DEFAULT ''
             );
 
             CREATE TABLE IF NOT EXISTS audit_logs (
@@ -159,12 +163,22 @@ async def init_db() -> None:
             """
         )
 
-        # Safe migration for rewards table
+        # Safe migration for users table (per-user custom permissions JSON)
+        u_cols_cur = await db.execute("PRAGMA table_info(users);")
+        u_cols = [r["name"] for r in await u_cols_cur.fetchall()]
+        if "permissions" not in u_cols:
+            await db.execute("ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT '{}';")
+
+        # Safe migration for rewards table (required_xp, badge_text, badge_color)
         r_cols_cur = await db.execute("PRAGMA table_info(rewards);")
         r_cols = [r["name"] for r in await r_cols_cur.fetchall()]
         if "required_xp" not in r_cols:
             await db.execute("ALTER TABLE rewards ADD COLUMN required_xp INTEGER NOT NULL DEFAULT 100;")
             await db.execute("UPDATE rewards SET required_xp = tier * 100;")
+        if "badge_text" not in r_cols:
+            await db.execute("ALTER TABLE rewards ADD COLUMN badge_text TEXT NOT NULL DEFAULT '';")
+        if "badge_color" not in r_cols:
+            await db.execute("ALTER TABLE rewards ADD COLUMN badge_color TEXT NOT NULL DEFAULT '';")
 
         # Safe migration for tasks table (max_slots, is_daily, expires_at)
         t_cols_cur = await db.execute("PRAGMA table_info(tasks);")

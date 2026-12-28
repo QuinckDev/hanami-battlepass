@@ -175,7 +175,29 @@ const UI_SVG = {
   right: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
   trash: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
   plus: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  key: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
 };
+
+const PERM_KEYS = ['review_submissions', 'manage_tasks', 'manage_rewards', 'adjust_xp'];
+const PERM_SHORT_LABELS = {
+  review_submissions: 'Проверка',
+  manage_tasks: 'Задания',
+  manage_rewards: 'Награды',
+  adjust_xp: 'Сакура',
+};
+
+function sanitizeHexColor(raw, fallback = '#ffd166') {
+  const val = String(raw ?? '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(val) ? val : fallback;
+}
+
+function hexToRgbString(hex) {
+  const clean = sanitizeHexColor(hex, '#ffd166').slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `${r}, ${g}, ${b}`;
+}
 
 function resolveIconKey(raw) {
   const val = String(raw ?? '').trim();
@@ -577,12 +599,16 @@ function renderAll() {
 
   document.getElementById('bp-xp').textContent = user.xp;
 
-  const isReviewer = ['master', 'curator', 'administrator', 'admin', 'owner'].includes(user.role);
-  const isCuratorOrAdmin = ['curator', 'administrator', 'admin', 'owner'].includes(user.role);
+  const perms = user.permissions || {};
   const isAdministrator = ['administrator', 'owner'].includes(user.role);
-  document.getElementById('tab-btn-admin').classList.toggle('hidden', !isReviewer);
-  document.getElementById('tab-btn-owner').classList.toggle('hidden', !isAdministrator);
-  document.getElementById('rewards-admin-hint').classList.toggle('hidden', !isCuratorOrAdmin);
+  const canReview = isAdministrator || Boolean(perms.review_submissions);
+  const canManageTasks = isAdministrator || Boolean(perms.manage_tasks);
+  const canManageRewards = isAdministrator || Boolean(perms.manage_rewards);
+  const canAdjustXp = isAdministrator || Boolean(perms.adjust_xp);
+
+  document.getElementById('tab-btn-admin').classList.toggle('hidden', !(canReview || canManageTasks));
+  document.getElementById('tab-btn-owner').classList.toggle('hidden', !(isAdministrator || canAdjustXp));
+  document.getElementById('rewards-admin-hint').classList.toggle('hidden', !canManageRewards);
 
   const sortedRewards = [...rewards].sort((a, b) => a.tier - b.tier);
   document.getElementById('bp-rank-pill').textContent = `#Уровень ${user.level} из ${sortedRewards.length}`;
@@ -617,13 +643,13 @@ function renderAll() {
   document.getElementById('claim-all-count').textContent = claimable.length;
   claimAllBtn.classList.toggle('hidden', claimable.length === 0);
 
-  renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin);
+  renderBattlePassRoad(sortedRewards, user, canManageRewards);
   renderTasks();
   renderMySubmissions(my_submissions);
   renderLeaderboard(leaderboard);
 
   if (admin) {
-    renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator);
+    renderAdminSection(admin, tasks, { canReview, canManageTasks, canAdjustXp, isAdministrator });
   }
 }
 
@@ -698,13 +724,16 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
         `
         : '';
 
-      const rarityHtml = isEpic
-        ? `${iconHtml('prize_blessed', 'ico ico-xs')}<span>ОСОБАЯ</span>`
-        : `<span>УРОВЕНЬ ${r.tier}</span>`;
+      const badgeText = isEpic ? ((r.badge_text || '').trim() || 'ОСОБАЯ') : `УРОВЕНЬ ${r.tier}`;
+      const badgeColor = isEpic ? sanitizeHexColor(r.badge_color, '#ffd166') : '';
+      const epicStyleAttr = isEpic
+        ? `style="--tier-accent:${badgeColor};--tier-accent-rgb:${hexToRgbString(badgeColor)};"`
+        : '';
+      const rarityHtml = `<span>${escapeHtml(badgeText)}</span>`;
 
       return `
         <div class="bp-tier-col ${isLast ? 'is-last-tier' : ''}" data-tier-col="${r.tier}">
-          <div class="bp-card ${stateClass} ${isEpic ? 'is-epic' : ''}" ${isCuratorOrAdmin ? `draggable="true" data-drag-tier="${r.tier}"` : ''}>
+          <div class="bp-card ${stateClass} ${isEpic ? 'is-epic' : ''}" ${epicStyleAttr} ${isCuratorOrAdmin ? `draggable="true" data-drag-tier="${r.tier}"` : ''}>
             <div>
               <div class="bp-card-top">
                 <span class="bp-rarity-tag">${rarityHtml}</span>
@@ -944,13 +973,26 @@ function renderLeaderboard(leaderboard) {
     .join('');
 }
 
-function renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator) {
-  const splitGrid = document.getElementById('admin-split-grid');
-  const tasksCol = document.getElementById('admin-tasks-col');
-  if (tasksCol) tasksCol.classList.toggle('hidden', !isCuratorOrAdmin);
-  if (splitGrid) splitGrid.classList.toggle('single-col', !isCuratorOrAdmin);
+function renderAdminSection(admin, tasks, flags) {
+  const { canReview, canManageTasks, canAdjustXp, isAdministrator } = flags;
 
-  const pending = admin.submissions.filter((s) => s.status === 'pending');
+  const splitGrid = document.getElementById('admin-split-grid');
+  const queuePanel = document.getElementById('admin-queue-panel');
+  const tasksCol = document.getElementById('admin-tasks-col');
+  if (queuePanel) queuePanel.classList.toggle('hidden', !canReview);
+  if (tasksCol) tasksCol.classList.toggle('hidden', !canManageTasks);
+  if (splitGrid) splitGrid.classList.toggle('single-col', !(canReview && canManageTasks));
+
+  // Owner tab visibility when non-admin has delegated adjust_xp
+  const ownerSplit = document.getElementById('owner-split-grid');
+  const ownerRolePanel = document.getElementById('owner-role-panel');
+  const ownerRightCol = document.getElementById('owner-right-col');
+  if (ownerRolePanel) ownerRolePanel.classList.toggle('hidden', !isAdministrator);
+  if (ownerRightCol) ownerRightCol.classList.toggle('hidden', !isAdministrator);
+  if (ownerSplit) ownerSplit.classList.toggle('single-col', !isAdministrator);
+
+  const submissions = Array.isArray(admin.submissions) ? admin.submissions : [];
+  const pending = canReview ? submissions.filter((s) => s.status === 'pending') : [];
   const counter = document.getElementById('pending-counter');
   counter.textContent = pending.length;
   counter.classList.toggle('hidden', pending.length === 0);
@@ -1026,6 +1068,16 @@ function renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator) {
     document.getElementById('owner-users-list').innerHTML = admin.users
       .map((u) => {
         const canEdit = u.role !== 'administrator' && u.discord_id !== appState.user.discord_id;
+        const overrides = u.custom_permissions || {};
+        const overrideEntries = Object.entries(overrides);
+        const overrideTagsHtml = overrideEntries.length
+          ? `<div class="perm-override-tags">${overrideEntries
+              .map(
+                ([k, v]) =>
+                  `<span class="perm-chip ${v ? 'perm-chip-grant' : 'perm-chip-revoke'}">${v ? '+' : '-'} ${escapeHtml(PERM_SHORT_LABELS[k] || k)}</span>`
+              )
+              .join('')}</div>`
+          : '';
         const controlsHtml = canEdit
           ? `
             <div class="user-role-controls">
@@ -1035,6 +1087,7 @@ function renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator) {
                 <option value="curator" ${u.role === 'curator' ? 'selected' : ''}>Curator</option>
               </select>
               <button type="button" class="btn btn-success btn-sm" data-action="inline-save-role" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Применить роль">${UI_SVG.check}</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="open-user-perms" data-discord-id="${escapeAttr(u.discord_id)}" title="Индивидуальные права на действия">${UI_SVG.key}<span>Права</span></button>
               <button type="button" class="btn btn-danger btn-sm" data-action="delete-user" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Удалить пользователя из базы и топа">${UI_SVG.trash}</button>
             </div>
           `
@@ -1049,6 +1102,7 @@ function renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator) {
                 <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
               </div>
               <div class="muted" style="font-size:11px;">ID: ${u.discord_id} • ${u.xp} Сакуры</div>
+              ${overrideTagsHtml}
             </div>
           </div>
           ${controlsHtml}
@@ -1148,6 +1202,9 @@ function openAddRewardModal(insertBeforeTier = null) {
   document.getElementById('reward-desc').value = '';
   document.getElementById('reward-xp').value = suggestedXp;
   document.getElementById('reward-premium').checked = false;
+  document.getElementById('reward-badge-text').value = 'ОСОБАЯ';
+  document.getElementById('reward-badge-color').value = '#ffd166';
+  syncRewardBadgeControls();
   renderIconPicker('prize_hanami_coin');
   openModal('reward-modal');
 }
@@ -1165,20 +1222,46 @@ function openEditRewardModal(tier) {
   document.getElementById('reward-desc').value = item.description;
   document.getElementById('reward-xp').value = item.required_xp;
   document.getElementById('reward-premium').checked = Boolean(item.is_premium);
+  document.getElementById('reward-badge-text').value = (item.badge_text || '').trim() || 'ОСОБАЯ';
+  document.getElementById('reward-badge-color').value = sanitizeHexColor(item.badge_color, '#ffd166');
+  syncRewardBadgeControls();
   renderIconPicker(item.icon);
   openModal('reward-modal');
+}
+
+function syncRewardBadgeControls() {
+  const isPrem = Boolean(document.getElementById('reward-premium')?.checked);
+  const wrap = document.getElementById('reward-badge-custom-wrap');
+  if (wrap) wrap.classList.toggle('hidden', !isPrem);
+
+  const textVal = (document.getElementById('reward-badge-text')?.value || '').trim() || 'ОСОБАЯ';
+  const colorVal = sanitizeHexColor(document.getElementById('reward-badge-color')?.value, '#ffd166');
+  const rgb = hexToRgbString(colorVal);
+  const preview = document.getElementById('reward-badge-preview');
+  if (preview) {
+    preview.textContent = textVal;
+    preview.style.color = colorVal;
+    preview.style.background = `rgba(${rgb}, 0.2)`;
+    preview.style.border = `1px solid rgba(${rgb}, 0.58)`;
+    preview.style.textShadow = `0 0 10px rgba(${rgb}, 0.45)`;
+  }
 }
 
 async function saveRewardTier(e) {
   e.preventDefault();
   const editTier = document.getElementById('reward-edit-tier').value.trim();
   const insertBeforeRaw = document.getElementById('reward-insert-before')?.value?.trim() || '';
+  const isPremium = document.getElementById('reward-premium').checked;
+  const badgeText = isPremium ? (document.getElementById('reward-badge-text').value.trim() || 'ОСОБАЯ') : '';
+  const badgeColor = isPremium ? sanitizeHexColor(document.getElementById('reward-badge-color').value, '#ffd166') : '';
   const payload = {
     title: document.getElementById('reward-title').value.trim(),
     description: document.getElementById('reward-desc').value.trim(),
     icon: resolveIconKey(document.getElementById('reward-icon').value),
     required_xp: Number(document.getElementById('reward-xp').value),
-    is_premium: document.getElementById('reward-premium').checked,
+    is_premium: isPremium,
+    badge_text: badgeText,
+    badge_color: badgeColor,
     insert_before_tier: !editTier && insertBeforeRaw ? Number(insertBeforeRaw) : null,
   };
   try {
@@ -1462,6 +1545,76 @@ async function inlineSaveUserRole(discordId, userName = '') {
   }
 }
 
+function openUserPermsModal(discordId) {
+  const target = appState?.admin?.users?.find((u) => u.discord_id === discordId);
+  if (!target) return;
+
+  const roleDefaults = appState.role_defaults?.[target.role] || {};
+  const effective = target.permissions || {};
+
+  document.getElementById('perms-discord-id').value = target.discord_id;
+  document.getElementById('perms-user-role').value = target.role;
+  const roleLabel = ROLE_META[target.role]?.label || target.role;
+  document.getElementById('perms-modal-user-meta').textContent =
+    `${target.global_name || target.username} • Роль: ${roleLabel} (ID: ${target.discord_id})`;
+
+  PERM_KEYS.forEach((k) => {
+    const cb = document.getElementById(`perm-toggle-${k}`);
+    if (cb) cb.checked = Boolean(effective[k]);
+  });
+  updatePermsHints(target.role);
+  openModal('user-perms-modal');
+}
+
+function updatePermsHints(role) {
+  const roleDefaults = appState?.role_defaults?.[role] || {};
+  PERM_KEYS.forEach((k) => {
+    const cb = document.getElementById(`perm-toggle-${k}`);
+    const hint = document.getElementById(`perm-hint-${k}`);
+    if (!cb || !hint) return;
+    const defVal = Boolean(roleDefaults[k]);
+    if (cb.checked === defVal) {
+      hint.textContent = defVal ? 'Включено по роли' : 'Отключено по роли';
+      hint.style.color = 'var(--text-muted)';
+    } else {
+      hint.textContent = cb.checked ? 'Выдано индивидуально (+)' : 'Забрано индивидуально (-)';
+      hint.style.color = cb.checked ? 'var(--green)' : '#ff8ca1';
+    }
+  });
+}
+
+function resetUserPermsToRoleDefaults() {
+  const role = document.getElementById('perms-user-role').value;
+  const roleDefaults = appState?.role_defaults?.[role] || {};
+  PERM_KEYS.forEach((k) => {
+    const cb = document.getElementById(`perm-toggle-${k}`);
+    if (cb) cb.checked = Boolean(roleDefaults[k]);
+  });
+  updatePermsHints(role);
+}
+
+async function saveUserPerms(e) {
+  e.preventDefault();
+  const discordId = document.getElementById('perms-discord-id').value.trim();
+  if (!discordId) return;
+  const permissions = {};
+  PERM_KEYS.forEach((k) => {
+    const cb = document.getElementById(`perm-toggle-${k}`);
+    if (cb) permissions[k] = Boolean(cb.checked);
+  });
+  try {
+    await api(`/api/owner/users/${encodeURIComponent(discordId)}/permissions`, {
+      method: 'PUT',
+      body: JSON.stringify({ permissions }),
+    });
+    closeModal('user-perms-modal');
+    showToast('Индивидуальные права сохранены!', 'success');
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 async function adjustXp(e) {
   e.preventDefault();
   try {
@@ -1628,12 +1781,32 @@ function bindAllEvents() {
   document.getElementById('form-save-reward')?.addEventListener('submit', saveRewardTier);
   document.getElementById('form-assign-role')?.addEventListener('submit', assignRole);
   document.getElementById('form-adjust-xp')?.addEventListener('submit', adjustXp);
+  document.getElementById('form-save-user-perms')?.addEventListener('submit', saveUserPerms);
+  document.getElementById('btn-reset-user-perms')?.addEventListener('click', resetUserPermsToRoleDefaults);
+  document.getElementById('reward-premium')?.addEventListener('change', syncRewardBadgeControls);
+  document.getElementById('reward-badge-text')?.addEventListener('input', syncRewardBadgeControls);
+  document.getElementById('reward-badge-color')?.addEventListener('input', syncRewardBadgeControls);
+  PERM_KEYS.forEach((k) => {
+    document.getElementById(`perm-toggle-${k}`)?.addEventListener('change', () => {
+      updatePermsHints(document.getElementById('perms-user-role')?.value || 'moderator');
+    });
+  });
 
   // Delegated clicks for all dynamic elements & icon picker
   document.addEventListener('click', (e) => {
     const pickBtn = e.target.closest('[data-pick-icon]');
     if (pickBtn) {
       selectRewardIcon(pickBtn.dataset.pickIcon);
+      return;
+    }
+
+    const presetChip = e.target.closest('[data-badge-text]');
+    if (presetChip) {
+      const txtIn = document.getElementById('reward-badge-text');
+      const colIn = document.getElementById('reward-badge-color');
+      if (txtIn) txtIn.value = presetChip.dataset.badgeText || 'ОСОБАЯ';
+      if (colIn && presetChip.dataset.badgeColor) colIn.value = presetChip.dataset.badgeColor;
+      syncRewardBadgeControls();
       return;
     }
 
@@ -1665,6 +1838,8 @@ function bindAllEvents() {
       deleteTask(Number(btn.dataset.taskId), btn.dataset.taskTitle || '');
     } else if (action === 'inline-save-role') {
       inlineSaveUserRole(btn.dataset.discordId, btn.dataset.userName || '');
+    } else if (action === 'open-user-perms') {
+      openUserPermsModal(btn.dataset.discordId);
     } else if (action === 'delete-user') {
       deleteUser(btn.dataset.discordId, btn.dataset.userName || '');
     }

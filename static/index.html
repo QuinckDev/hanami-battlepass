@@ -6,13 +6,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#07060a" />
   <title>MODERATION • HANAMI | Battle Pass Activity</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3.5" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.6" />
 </head>
 <body>
   <!-- Atmospheric Hanami Background (always fills real screen 100%) -->
   <div class="bg-matrix" aria-hidden="true"></div>
-  <img src="/static/assets/sakura-branch.svg" class="bg-sakura bg-sakura-left" alt="" aria-hidden="true" />
-  <img src="/static/assets/sakura-branch.svg" class="bg-sakura bg-sakura-right" alt="" aria-hidden="true" />
   <canvas id="sakura-canvas" aria-hidden="true"></canvas>
 
   <!-- AUTO-SCALING STAGE WRAPPER (scales proportionally in non-fullscreen & Discord PiP; native touch layout on portrait phones) -->
@@ -240,7 +238,7 @@
         <!-- TAB 4: MASTER / CURATOR / ADMINISTRATOR PANEL -->
         <section id="tab-admin" class="tab-view scroll-view hidden">
           <div id="admin-split-grid" class="split-grid">
-            <div class="panel">
+            <div id="admin-queue-panel" class="panel">
               <div class="section-title">
                 <img src="/static/assets/icons/prize_warn_clear.png?v=3.5" class="ico ico-md" alt="" />
                 <span>Очередь проверки отчётов</span>
@@ -327,9 +325,9 @@
 
         <!-- TAB 5: ADMINISTRATOR PANEL -->
         <section id="tab-owner" class="tab-view scroll-view hidden">
-          <div class="split-grid">
+          <div id="owner-split-grid" class="split-grid">
             <div>
-              <div class="panel">
+              <div id="owner-role-panel" class="panel">
                 <div class="section-title">
                   <img src="/static/assets/icons/prize_crown_role.png?v=3.5" class="ico ico-md" alt="" />
                   <span>Добавить или изменить права пользователя</span>
@@ -383,7 +381,7 @@
               </div>
             </div>
 
-            <div>
+            <div id="owner-right-col">
               <div class="panel">
                 <div class="section-title">
                   <img src="/static/assets/icons/prize_elite.png?v=3.5" class="ico ico-md" alt="" />
@@ -548,9 +546,36 @@
           <div class="form-group">
             <label class="checkbox-row">
               <input id="reward-premium" type="checkbox" />
-              <span>Выделить как особую / главную награду уровня</span>
+              <span>Выделить карточку особой меткой / редкостью</span>
             </label>
           </div>
+
+          <div id="reward-badge-custom-wrap" class="badge-custom-box hidden">
+            <div class="badge-presets-row">
+              <button type="button" class="badge-preset-chip" data-badge-text="ОСОБАЯ" data-badge-color="#ffd166" style="--chip-c:#ffd166;">ОСОБАЯ</button>
+              <button type="button" class="badge-preset-chip" data-badge-text="ЭПИЧЕСКАЯ" data-badge-color="#c056ff" style="--chip-c:#c056ff;">ЭПИЧЕСКАЯ</button>
+              <button type="button" class="badge-preset-chip" data-badge-text="МИФИЧЕСКАЯ" data-badge-color="#ff2e55" style="--chip-c:#ff2e55;">МИФИЧЕСКАЯ</button>
+              <button type="button" class="badge-preset-chip" data-badge-text="ЛЕГЕНДАРНАЯ" data-badge-color="#ff9f1c" style="--chip-c:#ff9f1c;">ЛЕГЕНДАРНАЯ</button>
+              <button type="button" class="badge-preset-chip" data-badge-text="УЛЬТРА" data-badge-color="#00e5c0" style="--chip-c:#00e5c0;">УЛЬТРА</button>
+            </div>
+            <div class="form-row-badge">
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Надпись на карточке</label>
+                <input id="reward-badge-text" type="text" maxlength="28" placeholder="Например: ЛЕГЕНДАРНАЯ" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Цвет</label>
+                <div class="color-picker-wrap">
+                  <input id="reward-badge-color" type="color" value="#ffd166" />
+                </div>
+              </div>
+            </div>
+            <div class="badge-preview-row">
+              <span class="muted">Предпросмотр:</span>
+              <span id="reward-badge-preview" class="bp-rarity-tag custom-preview-pill">ОСОБАЯ</span>
+            </div>
+          </div>
+
           <div class="modal-actions">
             <button type="button" class="btn btn-ghost" data-close-modal="reward-modal">Отмена</button>
             <button type="submit" class="btn btn-crimson">Сохранить уровень</button>
@@ -559,9 +584,71 @@
       </div>
     </div>
 
+    <!-- INDIVIDUAL USER PERMISSIONS MODAL (ADMINISTRATOR ONLY) -->
+    <div id="user-perms-modal" class="modal-backdrop">
+      <div class="modal-box">
+        <div class="section-title" style="margin-bottom:4px;">
+          <img src="/static/assets/icons/prize_crown_role.png?v=3.5" class="ico ico-md" alt="" />
+          <span>Индивидуальные права</span>
+        </div>
+        <div id="perms-modal-user-meta" class="muted" style="margin-bottom:14px;">Пользователь</div>
+
+        <form id="form-save-user-perms">
+          <input type="hidden" id="perms-discord-id" value="" />
+          <input type="hidden" id="perms-user-role" value="" />
+
+          <div class="perms-list">
+            <label class="perm-row">
+              <div class="perm-info">
+                <strong>Проверка отчётов</strong>
+                <span class="muted">Одобрять и отклонять заявки модераторов</span>
+                <span id="perm-hint-review_submissions" class="perm-default-hint"></span>
+              </div>
+              <input id="perm-toggle-review_submissions" type="checkbox" class="perm-switch" />
+            </label>
+
+            <label class="perm-row">
+              <div class="perm-info">
+                <strong>Управление заданиями</strong>
+                <span class="muted">Создавать, редактировать, скрывать и удалять задания</span>
+                <span id="perm-hint-manage_tasks" class="perm-default-hint"></span>
+              </div>
+              <input id="perm-toggle-manage_tasks" type="checkbox" class="perm-switch" />
+            </label>
+
+            <label class="perm-row">
+              <div class="perm-info">
+                <strong>Управление наградами Баттл-пасса</strong>
+                <span class="muted">Добавлять, вставлять, редактировать и переставлять уровни</span>
+                <span id="perm-hint-manage_rewards" class="perm-default-hint"></span>
+              </div>
+              <input id="perm-toggle-manage_rewards" type="checkbox" class="perm-switch" />
+            </label>
+
+            <label class="perm-row">
+              <div class="perm-info">
+                <strong>Начисление / списание Сакуры</strong>
+                <span class="muted">Вручную корректировать баланс Сакуры модераторам</span>
+                <span id="perm-hint-adjust_xp" class="perm-default-hint"></span>
+              </div>
+              <input id="perm-toggle-adjust_xp" type="checkbox" class="perm-switch" />
+            </label>
+          </div>
+
+          <div class="modal-actions" style="justify-content:space-between;margin-top:14px;">
+            <button type="button" id="btn-reset-user-perms" class="btn btn-ghost btn-sm">Сбросить по роли</button>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-ghost" data-close-modal="user-perms-modal">Отмена</button>
+              <button type="submit" class="btn btn-crimson">Сохранить права</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <div id="toast-container" class="toast-container"></div>
   </div>
 
-  <script src="/static/app.js?v=3.5"></script>
+  <script src="/static/app.js?v=3.6"></script>
 </body>
 </html>
