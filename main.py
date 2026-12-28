@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="3.0.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="3.1.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -663,6 +663,34 @@ async def toggle_task(task_id: int, curator: dict = Depends(require_curator)):
         await db.close()
 
 
+@app.delete("/api/admin/tasks/{task_id}")
+async def delete_task(task_id: int, curator: dict = Depends(require_curator)):
+    db = await get_db()
+    try:
+        cur = await db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
+        task = await cur.fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="Задание не найдено")
+
+        await db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        await log_audit(
+            db,
+            curator["discord_id"],
+            "TASK_DELETED",
+            f"Удалено задание #{task_id} «{task['title']}» (+{task['reward']} Сакуры)",
+        )
+        await db.commit()
+
+        await send_discord_webhook(
+            "Удалено задание Баттл-пасса",
+            f"<@{curator['discord_id']}> удалил задание **«{task['title']}»** (`#{task_id}`).",
+            color=0xE6193C,
+        )
+        return {"ok": True}
+    finally:
+        await db.close()
+
+
 # ==========================================
 # BATTLE PASS REWARDS MANAGEMENT (Custom Icon Keys up to 40 chars)
 # ==========================================
@@ -926,6 +954,43 @@ async def adjust_xp(payload: AdjustXpRequest, administrator: dict = Depends(requ
         )
         await db.commit()
         return {"ok": True, "new_xp": new_xp}
+    finally:
+        await db.close()
+
+
+@app.delete("/api/owner/users/{discord_id}")
+async def delete_user(discord_id: str, administrator: dict = Depends(require_administrator)):
+    if discord_id == administrator["discord_id"]:
+        raise HTTPException(status_code=400, detail="Нельзя удалить собственного Administrator")
+
+    db = await get_db()
+    try:
+        cur = await db.execute("SELECT * FROM users WHERE discord_id = ?", (discord_id,))
+        target = await cur.fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+
+        if normalize_role(target["role"]) == "administrator":
+            raise HTTPException(status_code=400, detail="Нельзя удалить другого Administrator")
+
+        target_name = target["global_name"] or target["username"]
+        target_xp = int(target["xp"])
+
+        await db.execute("DELETE FROM users WHERE discord_id = ?", (discord_id,))
+        await log_audit(
+            db,
+            administrator["discord_id"],
+            "USER_DELETED",
+            f"Удалён пользователь {target_name} ({discord_id}, {target_xp} Сакуры) из базы и рейтинга",
+        )
+        await db.commit()
+
+        await send_discord_webhook(
+            "Удалён пользователь из Баттл-пасса",
+            f"Administrator <@{administrator['discord_id']}> удалил <@{discord_id}> (`{target_name}`, {target_xp} Сакуры) из базы и топа.",
+            color=0xE6193C,
+        )
+        return {"ok": True}
     finally:
         await db.close()
 

@@ -101,6 +101,7 @@ const UI_SVG = {
   close: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
   left: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
   right: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
 };
 
 function resolveIconKey(raw) {
@@ -317,24 +318,6 @@ async function bootDiscordActivity(clientId) {
   discordSdk = new DiscordSDK(clientId);
   await discordSdk.ready();
 
-  // Allow both Portrait and Landscape on iOS & Android
-  try {
-    if (discordSdk.commands.setOrientationLockState) {
-      await discordSdk.commands.setOrientationLockState({
-        lock_state: 1, // UNLOCKED
-        picture_in_picture_lock_state: 1,
-        grid_lock_state: 1,
-      });
-    }
-  } catch (_) {}
-
-  // React to Discord PiP / Focused layout switches immediately
-  try {
-    discordSdk.subscribe('ACTIVITY_LAYOUT_MODE_UPDATE', () => {
-      setTimeout(updateViewportScale, 40);
-    });
-  } catch (_) {}
-
   const { code } = await discordSdk.commands.authorize({
     client_id: clientId,
     response_type: 'code',
@@ -353,6 +336,24 @@ async function bootDiscordActivity(clientId) {
   await discordSdk.commands.authenticate({
     access_token: tokenData.access_token,
   });
+
+  // Allow both Portrait and Landscape on iOS & Android (non-blocking after auth)
+  try {
+    if (discordSdk.commands.setOrientationLockState) {
+      discordSdk.commands.setOrientationLockState({
+        lock_state: 1,
+        picture_in_picture_lock_state: 1,
+        grid_lock_state: 1,
+      }).catch(() => {});
+    }
+  } catch (_) {}
+
+  // React to Discord PiP / Focused layout switches immediately
+  try {
+    discordSdk.subscribe('ACTIVITY_LAYOUT_MODE_UPDATE', () => {
+      setTimeout(updateViewportScale, 40);
+    });
+  } catch (_) {}
 
   try {
     const res = await discordSdk.commands.getInstanceConnectedParticipants();
@@ -922,9 +923,10 @@ function renderAdminSection(admin, tasks, isAdministrator) {
             <strong>${escapeHtml(t.title)}</strong> <span style="color:var(--crimson-soft);">(+${t.reward})</span>
             <div class="muted" style="font-size:11.5px;">${metaParts.join(' • ')}</div>
           </div>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:6px;align-items:center;">
             <button type="button" class="btn btn-ghost btn-sm" data-action="edit-task" data-task-id="${t.id}" title="Редактировать">${UI_SVG.edit}</button>
             <button type="button" class="btn btn-ghost btn-sm" data-action="toggle-task" data-task-id="${t.id}">${t.is_active ? 'Скрыть' : 'Включить'}</button>
+            <button type="button" class="btn btn-danger btn-sm" data-action="delete-task" data-task-id="${t.id}" data-task-title="${escapeAttr(t.title)}" title="Удалить задание">${UI_SVG.trash}</button>
           </div>
         </div>
       `;
@@ -933,8 +935,12 @@ function renderAdminSection(admin, tasks, isAdministrator) {
 
   if (isAdministrator) {
     document.getElementById('owner-users-list').innerHTML = admin.users
-      .map(
-        (u) => `
+      .map((u) => {
+        const canDelete = u.role !== 'administrator' && u.discord_id !== appState.user.discord_id;
+        const delBtnHtml = canDelete
+          ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-user" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Удалить пользователя из базы и топа">${UI_SVG.trash}</button>`
+          : '';
+        return `
         <div class="list-item">
           <div style="display:flex;align-items:center;gap:10px;">
             <img src="${safeAvatarUrl(u.avatar_url)}" class="avatar-sm" alt="" />
@@ -943,10 +949,13 @@ function renderAdminSection(admin, tasks, isAdministrator) {
               <div class="muted" style="font-size:11px;">ID: ${u.discord_id} • ${u.xp} Сакуры</div>
             </div>
           </div>
-          <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
+            ${delBtnHtml}
+          </div>
         </div>
-      `
-      )
+      `;
+      })
       .join('');
 
     document.getElementById('owner-audit-list').innerHTML = admin.audit_logs
@@ -1240,6 +1249,44 @@ async function toggleTask(taskId) {
   }
 }
 
+async function deleteTask(taskId, taskTitle = '') {
+  const confirmed = await openActivityDialog({
+    title: 'Удалить задание?',
+    message: `Задание «${taskTitle || '#' + taskId}» и связанные с ним заявки будут удалены. Уже начисленная модераторам Сакура сохранится.`,
+    mode: 'confirm',
+    confirmText: 'Удалить задание',
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  try {
+    await api(`/api/admin/tasks/${taskId}`, { method: 'DELETE' });
+    showToast('Задание удалено', 'success');
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function deleteUser(discordId, userName = '') {
+  const confirmed = await openActivityDialog({
+    title: 'Удалить пользователя?',
+    message: `Пользователь ${userName || discordId} (ID: ${discordId}) будет полностью удалён из базы, очереди отчётов и топа.`,
+    mode: 'confirm',
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  try {
+    await api(`/api/owner/users/${encodeURIComponent(discordId)}`, { method: 'DELETE' });
+    showToast(`Пользователь ${userName || discordId} удалён из базы и топа`, 'success');
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 async function assignRole(e) {
   e.preventDefault();
   try {
@@ -1456,6 +1503,10 @@ function bindAllEvents() {
       openEditTaskModal(Number(btn.dataset.taskId));
     } else if (action === 'toggle-task') {
       toggleTask(Number(btn.dataset.taskId));
+    } else if (action === 'delete-task') {
+      deleteTask(Number(btn.dataset.taskId), btn.dataset.taskTitle || '');
+    } else if (action === 'delete-user') {
+      deleteUser(btn.dataset.discordId, btn.dataset.userName || '');
     }
   });
 
