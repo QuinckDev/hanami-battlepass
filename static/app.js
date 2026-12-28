@@ -1,30 +1,99 @@
+/* =========================================================
+   HANAMI BATTLE PASS v3.0 — DISCORD ACTIVITY CLIENT
+   - Proportional Auto-Scaling (Non-Fullscreen & Discord PiP)
+   - Native Mobile Portrait Mode (iOS / Android)
+   - 32 Custom Hanami Medallion Icons (Zero System Emojis)
+   - 100% CSP-Safe (No Inline Event Handlers)
+   ========================================================= */
 let appState = null;
-let publicConfig = null;
 let sessionToken = null;
 let discordSdk = null;
 let activeParticipants = [];
-let currentTab = 'bp';
 let currentFilter = 'all';
+let currentTab = 'bp';
 let draggedTier = null;
 let countdownTimer = null;
 let autoRefreshPending = false;
-let editingUserPermsDraft = {};
+let hasAutoScrolledTrack = false;
+let petalBurstCallback = null;
+let currentStageScale = 1;
 
-const ROLE_META = {
-  administrator: { label: 'Administrator', icon: '/static/icons/ui/role_administrator.svg' },
-  curator: { label: 'Curator', icon: '/static/icons/ui/role_curator.svg' },
-  master: { label: 'Master', icon: '/static/icons/ui/role_master.svg' },
-  moderator: { label: 'Moderator', icon: '/static/icons/ui/role_moderator.svg' },
+const CUSTOM_ICONS = [
+  { key: 'sakura', label: 'Сакура' },
+  { key: 'double-sakura', label: 'Двойной цвет' },
+  { key: 'battlepass', label: 'Баттл-пасс' },
+  { key: 'level-up', label: 'Уровень' },
+  { key: 'xp-star', label: 'Опыт' },
+  { key: 'fire', label: 'Огонь' },
+  { key: 'crown', label: 'Корона' },
+  { key: 'trophy', label: 'Кубок' },
+  { key: 'gamepad', label: 'Геймпад' },
+  { key: 'target', label: 'Прицел' },
+  { key: 'duel', label: 'Дуэль' },
+  { key: 'wings', label: 'Крылья' },
+  { key: 'shield', label: 'Щит' },
+  { key: 'rank-diamond', label: 'Ранг' },
+  { key: 'coin', label: 'Валюта' },
+  { key: 'chest', label: 'Сундук' },
+  { key: 'headphones', label: 'Наушники' },
+  { key: 'mic', label: 'Микрофон' },
+  { key: 'voice', label: 'Голос' },
+  { key: 'boost', label: 'Буст' },
+  { key: 'heart', label: 'Сердце' },
+  { key: 'vip', label: 'VIP' },
+  { key: 'timer', label: 'Таймер' },
+  { key: 'bell', label: 'Звонок' },
+  { key: 'emoji-smile', label: 'Улыбка' },
+  { key: 'emoji-laugh', label: 'Смех' },
+  { key: 'emoji-wink', label: 'Подмиг' },
+  { key: 'emoji-love', label: 'Любовь' },
+  { key: 'emoji-cool', label: 'Крутой' },
+  { key: 'emoji-shock', label: 'Шок' },
+  { key: 'emoji-angry', label: 'Злость' },
+  { key: 'emoji-skull', label: 'Череп' },
+];
+
+const VALID_ICON_SET = new Set(CUSTOM_ICONS.map((i) => i.key));
+
+// Backwards-compatible mapping for old Unicode emoji values already stored in SQLite
+const LEGACY_EMOJI_MAP = {
+  '\u2744\uFE0F': 'double-sakura',
+  '\u2744': 'double-sakura',
+  '\uD83D\uDEE1\uFE0F': 'shield',
+  '\uD83D\uDEE1': 'shield',
+  '\uD83C\uDF38': 'sakura',
+  '\uD83C\uDF19': 'wings',
+  '\uD83D\uDC8E': 'rank-diamond',
+  '\uD83C\uDF81': 'chest',
+  '\u2696\uFE0F': 'duel',
+  '\u2696': 'duel',
+  '\uD83C\uDF1F': 'xp-star',
+  '\uD83D\uDC51': 'crown',
+  '\uD83C\uDFC6': 'trophy',
+  '\uD83D\uDD25': 'fire',
+  '\uD83C\uDFEE': 'bell',
+  '\u2694\uFE0F': 'duel',
+  '\u2694': 'duel',
+  '\uD83D\uDCA0': 'rank-diamond',
 };
 
 const CAT_META = {
-  reports: { label: 'Репорты', icon: '/static/icons/ui/cat_reports.svg' },
-  calls: { label: 'Вызовы', icon: '/static/icons/ui/cat_calls.svg' },
-  voice: { label: 'Войсы', icon: '/static/icons/ui/cat_voice.svg' },
-  chat: { label: 'Чат', icon: '/static/icons/ui/cat_chat.svg' },
-  special: { label: 'Особые', icon: '/static/icons/ui/cat_special.svg' },
+  reports: { label: 'Репорты', icon: 'target' },
+  calls: { label: 'Вызовы', icon: 'mic' },
+  voice: { label: 'Войсы', icon: 'headphones' },
+  chat: { label: 'Чат', icon: 'voice' },
+  special: { label: 'Особые', icon: 'duel' },
 };
 
+const ROLE_META = {
+  administrator: { label: 'Administrator', icon: 'crown' },
+  curator: { label: 'Curator', icon: 'shield' },
+  moderator: { label: 'Moderator', icon: 'sakura' },
+  owner: { label: 'Administrator', icon: 'crown' },
+  admin: { label: 'Curator', icon: 'shield' },
+};
+
+// Crisp geometric SVG UI controls (no system emojis)
 const UI_SVG = {
   check: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
   lock: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
@@ -33,12 +102,36 @@ const UI_SVG = {
   left: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
   right: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
   trash: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
-  shield: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
 };
+
+function resolveIconKey(raw) {
+  const val = String(raw ?? '').trim();
+  if (VALID_ICON_SET.has(val)) return val;
+  if (LEGACY_EMOJI_MAP[val]) return LEGACY_EMOJI_MAP[val];
+  return 'chest';
+}
+
+function iconHtml(rawKey, cls = 'ico ico-xs') {
+  const key = resolveIconKey(rawKey);
+  return `<img src="/static/assets/icons/${key}.png" class="${cls}" alt="" />`;
+}
+
+function roleBadgeHtml(roleKey) {
+  const meta = ROLE_META[roleKey] || { label: roleKey, icon: 'sakura' };
+  return `${iconHtml(meta.icon, 'ico')}<span>${escapeHtml(meta.label)}</span>`;
+}
 
 function isRunningInDiscord() {
   const params = new URLSearchParams(window.location.search);
   return params.has('frame_id');
+}
+
+function safeAvatarUrl(rawUrl) {
+  if (!rawUrl) return '';
+  if (rawUrl.startsWith('https://cdn.discordapp.com/')) {
+    return `/api/avatar-proxy?url=${encodeURIComponent(rawUrl)}`;
+  }
+  return rawUrl;
 }
 
 function escapeHtml(str) {
@@ -50,43 +143,84 @@ function escapeHtml(str) {
 }
 
 function escapeAttr(str) {
-  return String(str ?? '').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
-function safeAvatarUrl(url) {
-  if (!url || typeof url !== 'string') return '/static/icons/ui/role_moderator.svg';
-  if (url.startsWith('/') || url.startsWith('https://')) return url;
-  return '/static/icons/ui/role_moderator.svg';
-}
+// ==========================================
+// ADAPTIVE VIEWPORT AUTO-SCALER (Desktop, PiP, iPhone, Android)
+// ==========================================
 
-function roleBadgeHtml(role) {
-  const meta = ROLE_META[role] || ROLE_META.moderator;
-  return `<img src="${meta.icon}" alt="" /><span>${escapeHtml(meta.label)}</span>`;
-}
+function updateViewportScale() {
+  const stage = document.getElementById('stage-scaler');
+  if (!stage) return;
 
-function renderRewardIconHtml(iconVal) {
-  const val = String(iconVal || '').trim();
-  if (val.startsWith('/static/') || val.startsWith('static/')) {
-    const src = val.startsWith('/') ? val : `/${val}`;
-    return `<img src="${escapeAttr(src)}" class="tier-icon-img" alt="" />`;
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  const isPortraitMobile = vh > vw && vw <= 760;
+
+  if (isPortraitMobile) {
+    // Portrait iPhone / Android: native 1:1 touch layout with bottom nav dock
+    currentStageScale = 1;
+    document.body.classList.add('is-mobile-portrait');
+    document.body.classList.remove('is-pip');
+    stage.style.width = `${vw}px`;
+    stage.style.height = `${vh}px`;
+    stage.style.transform = 'none';
+    return;
   }
-  return `<span class="tier-icon-fallback">${escapeHtml(val || '*')}</span>`;
+
+  document.body.classList.remove('is-mobile-portrait');
+
+  // Landscape (Desktop Fullscreen, Non-Fullscreen Discord, PiP Mini-Window, or Landscape Phone)
+  const baseW = isTouch ? 980 : 1140;
+  const baseH = isTouch ? 540 : 640;
+  const rawScale = Math.min(1, vw / baseW, vh / baseH);
+  const scale = Math.max(0.22, Number(rawScale.toFixed(4)));
+  currentStageScale = scale;
+
+  document.body.classList.toggle('is-pip', scale < 0.46);
+
+  if (scale < 0.999) {
+    stage.style.width = `${Math.ceil(vw / scale)}px`;
+    stage.style.height = `${Math.ceil(vh / scale)}px`;
+    stage.style.transform = `scale(${scale})`;
+  } else {
+    stage.style.width = '100%';
+    stage.style.height = '100%';
+    stage.style.transform = 'none';
+  }
 }
 
 function showToast(msg, type = 'info') {
   const box = document.getElementById('toast-container');
+  if (!box) return;
+  const ico = type === 'success' ? 'sakura' : type === 'error' ? 'emoji-angry' : 'bell';
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.textContent = msg;
+  el.innerHTML = `${iconHtml(ico, 'ico ico-xs')}<span>${escapeHtml(msg)}</span>`;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 3800);
+  setTimeout(() => el.remove(), 3600);
 }
 
-function openActivityDialog({ title, message, mode = 'confirm', placeholder = '', confirmText = 'Подтвердить', danger = false }) {
+function openActivityDialog({
+  title,
+  message,
+  mode = 'confirm',
+  placeholder = '',
+  confirmText = 'Подтвердить',
+  danger = false,
+}) {
   return new Promise((resolve) => {
+    const stage = document.getElementById('stage-scaler') || document.body;
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop open';
-    backdrop.style.zIndex = '160';
+    backdrop.style.zIndex = '130';
 
     const inputHtml =
       mode === 'prompt'
@@ -97,12 +231,15 @@ function openActivityDialog({ title, message, mode = 'confirm', placeholder = ''
 
     backdrop.innerHTML = `
       <div class="modal-box">
-        <div class="section-title" style="margin-bottom:8px;">${escapeHtml(title)}</div>
-        <div class="muted" style="margin-bottom:14px;font-size:13px;">${escapeHtml(message)}</div>
+        <div class="section-title" style="margin-bottom:8px;">
+          ${iconHtml(danger ? 'emoji-angry' : 'shield', 'ico ico-md')}
+          <span>${escapeHtml(title)}</span>
+        </div>
+        <div class="muted" style="margin-bottom:14px;">${escapeHtml(message)}</div>
         ${inputHtml}
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost" data-dialog-cancel>Отмена</button>
-          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-sakura'}" data-dialog-ok>${escapeHtml(confirmText)}</button>
+          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-crimson'}" data-dialog-ok>${escapeHtml(confirmText)}</button>
         </div>
       </div>
     `;
@@ -115,17 +252,15 @@ function openActivityDialog({ title, message, mode = 'confirm', placeholder = ''
     backdrop.querySelector('[data-dialog-cancel]').addEventListener('click', () => {
       cleanup(mode === 'prompt' ? null : false);
     });
-
     backdrop.querySelector('[data-dialog-ok]').addEventListener('click', () => {
       if (mode === 'prompt') {
-        const val = backdrop.querySelector('#activity-dialog-input')?.value || '';
-        cleanup(val);
+        cleanup(backdrop.querySelector('#activity-dialog-input')?.value || '');
       } else {
         cleanup(true);
       }
     });
 
-    document.body.appendChild(backdrop);
+    stage.appendChild(backdrop);
     const inputEl = backdrop.querySelector('#activity-dialog-input');
     if (inputEl) {
       inputEl.focus();
@@ -137,25 +272,6 @@ function openActivityDialog({ title, message, mode = 'confirm', placeholder = ''
       });
     }
   });
-}
-
-function updateViewportScale() {
-  const frame = document.getElementById('main-app');
-  if (!frame) return;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  if (vw < 520 || vh < 380) {
-    const scaleX = vw / 560;
-    const scaleY = vh / 420;
-    const scale = Math.max(0.58, Math.min(1, Math.min(scaleX, scaleY)));
-    frame.style.width = `${Math.round(vw / scale)}px`;
-    frame.style.height = `${Math.round(vh / scale)}px`;
-    frame.style.transform = `scale(${scale})`;
-  } else {
-    frame.style.width = '100%';
-    frame.style.height = '100%';
-    frame.style.transform = 'none';
-  }
 }
 
 async function api(url, options = {}) {
@@ -170,7 +286,7 @@ async function api(url, options = {}) {
   const res = await fetch(url, { ...options, headers });
 
   if (res.status === 401) {
-    showLoginScreen('Сессия неактивна. Перезапустите Discord Activity.');
+    showGateScreen('Сессия неактивна. Перезапустите Discord Activity.', true);
     throw new Error('Unauthorized');
   }
   const data = await res.json().catch(() => ({}));
@@ -178,6 +294,23 @@ async function api(url, options = {}) {
     throw new Error(data.detail || 'Ошибка запроса');
   }
   return data;
+}
+
+function showGateScreen(message = '', isError = false) {
+  document.getElementById('login-screen').classList.remove('hidden');
+  document.getElementById('main-app').classList.add('hidden');
+  const statusEl = document.getElementById('gate-status-text');
+  const errEl = document.getElementById('auth-error-banner');
+  if (isError) {
+    if (statusEl) statusEl.textContent = 'Требуется подключение через Discord';
+    if (errEl) {
+      errEl.textContent = message;
+      errEl.classList.remove('hidden');
+    }
+  } else {
+    if (statusEl && message) statusEl.textContent = message;
+    if (errEl) errEl.classList.add('hidden');
+  }
 }
 
 async function bootDiscordActivity(clientId) {
@@ -204,6 +337,7 @@ async function bootDiscordActivity(clientId) {
     access_token: tokenData.access_token,
   });
 
+  // Allow both Portrait and Landscape on iOS & Android (non-blocking after auth)
   try {
     if (discordSdk.commands.setOrientationLockState) {
       discordSdk.commands.setOrientationLockState({
@@ -214,6 +348,7 @@ async function bootDiscordActivity(clientId) {
     }
   } catch (_) {}
 
+  // React to Discord PiP / Focused layout switches immediately
   try {
     discordSdk.subscribe('ACTIVITY_LAYOUT_MODE_UPDATE', () => {
       setTimeout(updateViewportScale, 40);
@@ -223,34 +358,31 @@ async function bootDiscordActivity(clientId) {
   try {
     const res = await discordSdk.commands.getInstanceConnectedParticipants();
     activeParticipants = res?.participants || [];
-    updateOnlinePill();
+    renderParticipants();
     discordSdk.subscribe('ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE', (event) => {
       activeParticipants = event?.participants || [];
-      updateOnlinePill();
+      renderParticipants();
     });
   } catch (_) {}
 }
 
-function updateOnlinePill() {
-  const pill = document.getElementById('hdr-online-pill');
-  const countEl = document.getElementById('hdr-online-count');
-  if (!pill || !countEl) return;
-  if (activeParticipants.length > 0) {
-    countEl.textContent = String(activeParticipants.length);
-    pill.classList.remove('hidden');
-  } else {
-    pill.classList.add('hidden');
+function renderParticipants() {
+  const box = document.getElementById('live-participants-box');
+  if (!box) return;
+  if (!activeParticipants || activeParticipants.length <= 1) {
+    box.classList.add('hidden');
+    return;
   }
-}
-
-function showLoginScreen(message = '') {
-  document.getElementById('login-screen').classList.remove('hidden');
-  document.getElementById('app-viewport-shell').classList.add('hidden');
-  const errEl = document.getElementById('auth-error-banner');
-  if (errEl && message) {
-    errEl.textContent = message;
-    errEl.classList.remove('hidden');
-  }
+  box.classList.remove('hidden');
+  box.innerHTML = activeParticipants
+    .slice(0, 5)
+    .map((p) => {
+      const url = p.avatar
+        ? `https://cdn.discordapp.com/avatars/${p.id}/${p.avatar}.png?size=64`
+        : `https://cdn.discordapp.com/embed/avatars/0.png`;
+      return `<img class="participant-dot" src="${safeAvatarUrl(url)}" alt="${escapeAttr(p.global_name || p.username || 'Mod')}" title="${escapeAttr(p.global_name || p.username || '')}" />`;
+    })
+    .join('');
 }
 
 async function devLogin(role) {
@@ -260,35 +392,50 @@ async function devLogin(role) {
       body: JSON.stringify({ role }),
     });
     sessionToken = res.session_token;
+    document.getElementById('btn-logout').classList.remove('hidden');
     await refreshState();
-    showToast(`Вход выполнен: ${ROLE_META[role]?.label || role}`, 'success');
+    showToast('Вход выполнен (DEV)', 'success');
   } catch (e) {
     showToast(e.message, 'error');
   }
 }
 
-async function refreshState() {
+async function refreshState(silent = false) {
   try {
     appState = await api('/api/state');
     autoRefreshPending = false;
     document.getElementById('login-screen').classList.add('hidden');
-    document.getElementById('app-viewport-shell').classList.remove('hidden');
-    updateViewportScale();
+    document.getElementById('main-app').classList.remove('hidden');
     renderAll();
     updateCountdowns();
-  } catch (_) {}
+    updateViewportScale();
+    if (!hasAutoScrolledTrack) {
+      hasAutoScrolledTrack = true;
+      setTimeout(() => scrollToCurrentTier(false), 120);
+    }
+    if (silent) showToast('Данные обновлены', 'info');
+  } catch (e) {
+    // 401 handled
+  }
 }
 
 function switchTab(tab) {
   currentTab = tab;
-  ['bp', 'tasks', 'admin', 'owner'].forEach((t) => {
+  ['bp', 'tasks', 'top', 'admin', 'owner'].forEach((t) => {
     const sec = document.getElementById(`tab-${t}`);
     if (sec) sec.classList.toggle('hidden', t !== tab);
   });
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  document.querySelectorAll('.hud-nav .nav-pill').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
   });
+  if (tab === 'bp') {
+    setTimeout(() => scrollToCurrentTier(false), 60);
+  }
 }
+
+// ==========================================
+// COUNTDOWNS
+// ==========================================
 
 function formatDuration(ms) {
   if (ms <= 0) return '00:00:00';
@@ -316,7 +463,6 @@ function updateCountdowns() {
     const kind = el.getAttribute('data-kind') || 'expire';
     if (!targetIso) return;
     const diff = Date.parse(targetIso) - now;
-
     if (diff <= 0) {
       el.textContent = kind === 'daily' ? 'Обновляется...' : 'Время вышло';
       needsSync = true;
@@ -331,326 +477,216 @@ function updateCountdowns() {
   }
 }
 
+// ==========================================
+// RENDERING
+// ==========================================
+
 function renderAll() {
   const { user, tasks, rewards, leaderboard, my_submissions, admin } = appState;
-  const perms = user.permissions || {};
 
   document.getElementById('hdr-avatar').src = safeAvatarUrl(user.avatar_url);
   document.getElementById('hdr-name').textContent = user.global_name;
   document.getElementById('hdr-id').textContent = `ID: ${user.discord_id}`;
+  document.getElementById('hdr-level-chip').textContent = user.level;
+
   const roleBadge = document.getElementById('hdr-role');
   roleBadge.innerHTML = roleBadgeHtml(user.role);
   roleBadge.className = `role-badge role-${user.role}`;
 
-  const canReview = Boolean(perms.review_submissions);
-  const canManageTasks = Boolean(perms.manage_tasks);
-  const canManageRewards = Boolean(perms.manage_rewards);
-  const canManageUsers = Boolean(perms.manage_users);
-  const canViewAudit = Boolean(perms.view_audit || perms.manage_users);
-
-  const showStaffTab = canReview || canManageTasks;
-  const showOwnerTab = canManageUsers || canViewAudit;
-
-  document.getElementById('tab-btn-admin').classList.toggle('hidden', !showStaffTab);
-  document.getElementById('tab-btn-owner').classList.toggle('hidden', !showOwnerTab);
-  document.getElementById('rewards-admin-hint').classList.toggle('hidden', !canManageRewards);
-
-  if ((currentTab === 'admin' && !showStaffTab) || (currentTab === 'owner' && !showOwnerTab)) {
-    switchTab('bp');
-  }
-
-  document.getElementById('bp-level').textContent = user.level;
-  document.getElementById('bp-total-levels').textContent = `из ${rewards.length}`;
   document.getElementById('bp-xp').textContent = user.xp;
 
+  const isCuratorOrAdmin = ['curator', 'administrator', 'admin', 'owner'].includes(user.role);
+  const isAdministrator = ['administrator', 'owner'].includes(user.role);
+  document.getElementById('tab-btn-admin').classList.toggle('hidden', !isCuratorOrAdmin);
+  document.getElementById('tab-btn-owner').classList.toggle('hidden', !isAdministrator);
+  document.getElementById('rewards-admin-hint').classList.toggle('hidden', !isCuratorOrAdmin);
+
   const sortedRewards = [...rewards].sort((a, b) => a.tier - b.tier);
+  document.getElementById('bp-rank-pill').textContent = `#Уровень ${user.level} из ${sortedRewards.length}`;
+
   const nextTier = sortedRewards.find((r) => user.xp < r.required_xp);
   const prevTier = [...sortedRewards].reverse().find((r) => user.xp >= r.required_xp);
 
   if (!sortedRewards.length) {
     document.getElementById('bp-progress-fill').style.width = '0%';
-    document.getElementById('bp-stage-text').textContent = 'Награды сезона ещё не настроены';
+    document.getElementById('bp-stage-text').textContent = 'Награды ещё не настроены';
     document.getElementById('bp-next-text').textContent = '';
   } else if (!nextTier) {
     document.getElementById('bp-progress-fill').style.width = '100%';
-    document.getElementById('bp-stage-text').textContent = 'Все уровни сезона открыты!';
-    document.getElementById('bp-next-text').textContent = 'Максимум достигнут';
+    document.getElementById('bp-stage-text').textContent = 'Все уровни сезона открыты';
+    document.getElementById('bp-next-text').innerHTML = `${iconHtml('trophy', 'ico ico-xs')}<span>Максимум</span>`;
   } else {
-    const prevReq = prevTier ? prevTier.required_xp : 0;
-    const span = Math.max(1, nextTier.required_xp - prevReq);
+    const prevReq = prevTier ? Number(prevTier.required_xp) : 0;
+    const span = Math.max(1, Number(nextTier.required_xp) - prevReq);
     const gained = Math.max(0, user.xp - prevReq);
     const pct = Math.min(100, Math.round((gained / span) * 100));
-    const left = Math.max(0, nextTier.required_xp - user.xp);
+    const left = Math.max(0, Number(nextTier.required_xp) - user.xp);
 
     document.getElementById('bp-progress-fill').style.width = `${pct}%`;
-    document.getElementById('bp-stage-text').textContent = `Этап к ${nextTier.tier} ур.: ${user.xp} / ${nextTier.required_xp} Сакуры`;
-    document.getElementById('bp-next-text').textContent = `До ${nextTier.tier} ур.: ${left} Сакуры`;
+    document.getElementById('bp-stage-text').innerHTML = `${user.xp} / ${nextTier.required_xp} ${iconHtml('sakura', 'ico ico-xs')}`;
+    document.getElementById('bp-next-text').innerHTML = `До ${nextTier.tier} ур.: ${left} ${iconHtml('sakura', 'ico ico-xs')}`;
   }
 
-  const rewardsGrid = document.getElementById('rewards-grid');
-  const trackParts = sortedRewards.map((r, idx) => {
-    const reqXp = Number(r.required_xp);
-    const unlocked = user.xp >= reqXp;
-    const claimed = user.claimed_tiers.includes(r.tier);
+  const claimable = sortedRewards.filter(
+    (r) => user.xp >= Number(r.required_xp) && !user.claimed_tiers.includes(r.tier)
+  );
+  const claimAllBtn = document.getElementById('btn-claim-all');
+  document.getElementById('claim-all-count').textContent = claimable.length;
+  claimAllBtn.classList.toggle('hidden', claimable.length === 0);
 
-    let actionHtml = `<button type="button" class="btn btn-ghost btn-sm" disabled>${UI_SVG.lock} ${reqXp} Сакуры</button>`;
-    if (claimed) {
-      actionHtml = `<button type="button" class="btn btn-success btn-sm" disabled>${UI_SVG.check} Получено</button>`;
-    } else if (unlocked) {
-      actionHtml = `<button type="button" class="btn btn-sakura btn-sm" data-action="claim-reward" data-tier="${r.tier}">Забрать награду</button>`;
-    }
+  renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin);
+  renderTasks();
+  renderMySubmissions(my_submissions);
+  renderLeaderboard(leaderboard);
 
-    const insertSlotHtml = canManageRewards
-      ? `
-        <button type="button" class="tier-insert-slot" data-action="insert-reward-before" data-tier="${r.tier}" title="Вставить новый уровень перед уровнем ${r.tier}">
-          <span class="tier-insert-plus">+</span>
-          <span class="tier-insert-hint">до ${r.tier}</span>
-        </button>
-      `
-      : '';
+  if (admin) {
+    renderAdminSection(admin, tasks, isAdministrator);
+  }
+}
 
-    const prevTierNum = idx > 0 ? sortedRewards[idx - 1].tier : r.tier;
-    const nextTierNum = idx < sortedRewards.length - 1 ? sortedRewards[idx + 1].tier : r.tier;
+function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
+  const road = document.getElementById('bp-track-road');
+  const nextTargetTier = sortedRewards.find((r) => user.xp < Number(r.required_xp))?.tier || null;
 
-    const adminRowHtml = canManageRewards
-      ? `
-        <div class="tier-admin-row">
-          <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${prevTierNum}" ${idx === 0 ? 'disabled' : ''} title="Сдвинуть влево">${UI_SVG.left}</button>
-          <button type="button" class="icon-ctrl-btn" data-action="edit-reward" data-tier="${r.tier}" title="Редактировать уровень">${UI_SVG.edit}</button>
-          <button type="button" class="icon-ctrl-btn del-btn" data-action="delete-reward" data-tier="${r.tier}" title="Удалить уровень">${UI_SVG.close}</button>
-          <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${nextTierNum}" ${idx === sortedRewards.length - 1 ? 'disabled' : ''} title="Сдвинуть вправо">${UI_SVG.right}</button>
-        </div>
-      `
-      : '';
+  const cardsHtml = sortedRewards
+    .map((r, idx) => {
+      const reqXp = Number(r.required_xp);
+      const prevReq = idx === 0 ? 0 : Number(sortedRewards[idx - 1].required_xp);
+      const nextReq = idx < sortedRewards.length - 1 ? Number(sortedRewards[idx + 1].required_xp) : reqXp;
 
-    return `
-      ${insertSlotHtml}
-      <div class="tier-card ${unlocked ? 'unlocked' : ''} ${claimed ? 'claimed' : ''} ${r.is_premium ? 'premium' : ''}" data-tier-card="${r.tier}" ${canManageRewards ? 'draggable="true"' : ''}>
-        <div>
-          <div class="tier-top">
-            <span class="tier-num">УРОВЕНЬ ${r.tier}</span>
-            <span class="tier-cost"><img src="/static/icons/ui/sakura_currency.svg" alt="" />${reqXp}</span>
+      const unlocked = user.xp >= reqXp;
+      const claimed = user.claimed_tiers.includes(r.tier);
+      const isEpic = Boolean(r.is_premium);
+      const isLast = idx === sortedRewards.length - 1 && !isCuratorOrAdmin;
+
+      let leftFill = 0;
+      if (user.xp >= reqXp) {
+        leftFill = 100;
+      } else if (user.xp > prevReq) {
+        const halfSpan = Math.max(1, reqXp - prevReq);
+        const ratio = (user.xp - prevReq) / halfSpan;
+        leftFill = Math.max(0, Math.min(100, Math.round((ratio - 0.5) * 200)));
+      }
+
+      let rightFill = 0;
+      if (idx < sortedRewards.length - 1) {
+        if (user.xp >= nextReq) {
+          rightFill = 100;
+        } else if (user.xp > reqXp) {
+          const halfSpan = Math.max(1, nextReq - reqXp);
+          const ratio = (user.xp - reqXp) / halfSpan;
+          rightFill = Math.max(0, Math.min(100, Math.round(ratio * 200)));
+        }
+      }
+
+      const stateClass = claimed ? 'state-claimed' : unlocked ? 'state-ready' : 'state-locked';
+      const nodeClass = claimed
+        ? 'claimed'
+        : unlocked
+          ? 'reached'
+          : r.tier === nextTargetTier
+            ? 'is-current-target'
+            : '';
+
+      let actionBtnHtml = `<button type="button" class="btn btn-ghost btn-sm" style="width:100%;" disabled>${UI_SVG.lock}<span>${reqXp}</span>${iconHtml('sakura', 'ico ico-xs')}</button>`;
+      if (claimed) {
+        actionBtnHtml = `<button type="button" class="btn btn-success btn-sm" style="width:100%;" disabled>${UI_SVG.check}<span>Получено</span></button>`;
+      } else if (unlocked) {
+        actionBtnHtml = `<button type="button" class="btn btn-crimson btn-pulse btn-sm" style="width:100%;" data-action="claim-reward" data-tier="${r.tier}">${iconHtml('chest', 'ico ico-xs')}<span>Забрать</span></button>`;
+      }
+
+      const adminToolsHtml = isCuratorOrAdmin
+        ? `
+          <div class="bp-admin-tools">
+            <button type="button" class="icon-ctrl-btn" data-action="edit-reward" data-tier="${r.tier}" title="Редактировать">${UI_SVG.edit}</button>
+            <button type="button" class="icon-ctrl-btn" data-action="delete-reward" data-tier="${r.tier}" title="Удалить">${UI_SVG.close}</button>
           </div>
-          <div class="tier-icon-wrap">${renderRewardIconHtml(r.icon)}</div>
-          <div class="tier-title">${escapeHtml(r.title)}</div>
-          <div class="muted tier-desc">${escapeHtml(r.description)}</div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:7px;">
-          ${actionHtml}
-          ${adminRowHtml}
-        </div>
-      </div>
-    `;
-  });
+        `
+        : '';
 
-  const addEndCardHtml = canManageRewards
+      const reorderHtml = isCuratorOrAdmin
+        ? `
+          <div class="bp-reorder-row">
+            <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${sortedRewards[idx - 1]?.tier || r.tier}" ${idx === 0 ? 'disabled' : ''} title="Сдвинуть влево">${UI_SVG.left}</button>
+            <span class="muted" style="font-size:10px;">Ур. ${r.tier}</span>
+            <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${sortedRewards[idx + 1]?.tier || r.tier}" ${idx === sortedRewards.length - 1 ? 'disabled' : ''} title="Сдвинуть вправо">${UI_SVG.right}</button>
+          </div>
+        `
+        : '';
+
+      const rarityHtml = isEpic
+        ? `${iconHtml('vip', 'ico ico-xs')}<span>ОСОБАЯ</span>`
+        : `<span>УРОВЕНЬ ${r.tier}</span>`;
+
+      return `
+        <div class="bp-tier-col ${isLast ? 'is-last-tier' : ''}" data-tier-col="${r.tier}">
+          <div class="bp-card ${stateClass} ${isEpic ? 'is-epic' : ''}" ${isCuratorOrAdmin ? `draggable="true" data-drag-tier="${r.tier}"` : ''}>
+            <div>
+              <div class="bp-card-top">
+                <span class="bp-rarity-tag">${rarityHtml}</span>
+                ${adminToolsHtml}
+              </div>
+              <div class="bp-card-icon-wrap">${iconHtml(r.icon, 'ico ico-reward')}</div>
+              <div class="bp-card-body">
+                <div class="bp-card-title">${escapeHtml(r.title)}</div>
+                <div class="bp-card-desc">${escapeHtml(r.description)}</div>
+              </div>
+            </div>
+            <div class="bp-card-footer">
+              ${actionBtnHtml}
+              ${reorderHtml}
+            </div>
+          </div>
+
+          <div class="bp-rail-zone">
+            <div class="rail-seg rail-seg-left">
+              <div class="rail-seg-fill" style="width:${leftFill}%"></div>
+            </div>
+            <div class="rail-seg rail-seg-right">
+              <div class="rail-seg-fill" style="width:${rightFill}%"></div>
+            </div>
+            <div class="rail-node ${nodeClass}">${claimed ? UI_SVG.check : r.tier}</div>
+            <div class="rail-xp-label"><span>${reqXp}</span>${iconHtml('sakura', 'ico')}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const addColHtml = isCuratorOrAdmin
     ? `
-      <button type="button" class="add-tier-card" data-action="open-add-reward" title="Добавить следующий уровень в конец">
-        <span class="add-tier-plus">+</span>
-        <strong style="font-size:13.5px;">Добавить уровень</strong>
-        <span class="muted" style="font-size:11.5px;">Уровень ${sortedRewards.length + 1}</span>
-      </button>
+      <div class="bp-add-col">
+        <button type="button" class="bp-add-card" data-action="add-reward">
+          <div class="bp-add-plus">+</div>
+          <div style="font-weight:800;font-size:14px;">Добавить уровень</div>
+          <div class="muted" style="font-size:12px;">Уровень ${sortedRewards.length + 1}</div>
+        </button>
+      </div>
     `
     : '';
 
-  rewardsGrid.innerHTML = trackParts.join('') + addEndCardHtml;
+  road.innerHTML = cardsHtml + addColHtml;
+}
 
-  const lbEl = document.getElementById('leaderboard-list');
-  if (!leaderboard.length) {
-    lbEl.innerHTML = `<div class="muted" style="font-size:13px;">В рейтинге пока нет модераторов.</div>`;
-  } else {
-    lbEl.innerHTML = leaderboard
-      .map(
-        (item, idx) => `
-        <div class="list-item">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <strong style="width:28px;color:${idx === 0 ? 'var(--gold)' : idx < 3 ? 'var(--crimson-soft)' : 'var(--text-muted)'};">#${idx + 1}</strong>
-            <img src="${safeAvatarUrl(item.avatar_url)}" class="avatar-sm" alt="" />
-            <div>
-              <strong>${escapeHtml(item.global_name || item.username)}</strong>
-              <span class="role-badge role-${item.role}" style="margin-left:6px;">${roleBadgeHtml(item.role)}</span>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span class="muted" style="font-size:12px;">Ур. ${item.level}</span>
-            <strong style="color:#ff9ec5;">${item.xp} Сакуры</strong>
-          </div>
-        </div>
-      `
-      )
-      .join('');
-  }
+function scrollToCurrentTier(smooth = true) {
+  if (!appState) return;
+  const viewport = document.getElementById('bp-track-viewport');
+  if (!viewport) return;
 
-  renderTasks();
+  const { user, rewards } = appState;
+  const sorted = [...rewards].sort((a, b) => a.tier - b.tier);
+  const firstReady = sorted.find((r) => user.xp >= Number(r.required_xp) && !user.claimed_tiers.includes(r.tier));
+  const nextLocked = sorted.find((r) => user.xp < Number(r.required_xp));
+  const target = firstReady || nextLocked || sorted[sorted.length - 1];
+  if (!target) return;
 
-  const mySubEl = document.getElementById('my-submissions-list');
-  if (!my_submissions.length) {
-    mySubEl.innerHTML = `<div class="muted" style="font-size:13px;">Вы ещё не отправляли отчёты по заданиям.</div>`;
-  } else {
-    mySubEl.innerHTML = my_submissions
-      .map((s) => {
-        const stMap = {
-          pending: ['st-pending', 'На проверке'],
-          approved: ['st-approved', `Одобрено (+${s.task_reward})`],
-          rejected: ['st-rejected', 'Отклонено'],
-        };
-        const [cls, label] = stMap[s.status] || ['st-pending', s.status];
-        return `
-          <div class="list-item">
-            <div>
-              <strong>${escapeHtml(s.task_title)}</strong>
-              <div class="muted" style="font-size:12px;">Пруф: ${escapeHtml(s.proof)}</div>
-              ${s.review_note ? `<div style="font-size:12px;color:var(--master-pink-soft);margin-top:3px;">Комментарий проверяющего: ${escapeHtml(s.review_note)}</div>` : ''}
-            </div>
-            <span class="status-pill ${cls}">${label}</span>
-          </div>
-        `;
-      })
-      .join('');
-  }
-
-  document.getElementById('review-queue-panel').classList.toggle('hidden', !canReview);
-  document.getElementById('tasks-manage-section').classList.toggle('hidden', !canManageTasks);
-  document.getElementById('owner-manage-users-grid').classList.toggle('hidden', !canManageUsers);
-  document.getElementById('owner-users-panel').classList.toggle('hidden', !canManageUsers);
-  document.getElementById('owner-audit-panel').classList.toggle('hidden', !canViewAudit);
-
-  const counter = document.getElementById('pending-counter');
-  if (admin && canReview) {
-    const pending = admin.submissions.filter((s) => s.status === 'pending');
-    counter.textContent = String(pending.length);
-    counter.classList.toggle('hidden', pending.length === 0);
-
-    const queueEl = document.getElementById('admin-queue-list');
-    if (!admin.submissions.length) {
-      queueEl.innerHTML = `<div class="muted" style="font-size:13px;">Заявок пока нет.</div>`;
-    } else {
-      queueEl.innerHTML = admin.submissions
-        .map((s) => {
-          const isPending = s.status === 'pending';
-          return `
-            <div class="list-item" style="align-items:flex-start;">
-              <div style="flex:1;min-width:200px;">
-                <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-                  <strong>${escapeHtml(s.user_global_name || s.user_username)}</strong>
-                  <span class="muted mono-id">(${escapeHtml(s.user_discord_id)})</span>
-                </div>
-                <div style="font-weight:700;color:var(--crimson-soft);">${escapeHtml(s.task_title)} (+${s.task_reward} Сакуры)</div>
-                <div style="font-size:12.5px;margin-top:4px;word-break:break-all;">Пруф: <strong>${escapeHtml(s.proof)}</strong></div>
-                ${s.comment ? `<div class="muted" style="font-size:12px;">Комментарий: ${escapeHtml(s.comment)}</div>` : ''}
-                ${s.review_note ? `<div style="font-size:11.5px;color:var(--master-pink-soft);margin-top:3px;">Вердикт: ${escapeHtml(s.review_note)}</div>` : ''}
-              </div>
-              <div>
-                ${
-                  isPending
-                    ? `<div style="display:flex;gap:6px;">
-                        <button type="button" class="btn btn-success btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review-action="approve">${UI_SVG.check} Одобрить</button>
-                        <button type="button" class="btn btn-danger btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review-action="reject">${UI_SVG.close} Отклонить</button>
-                       </div>`
-                    : `<span class="status-pill ${s.status === 'approved' ? 'st-approved' : 'st-rejected'}">${
-                        s.status === 'approved' ? 'Одобрено' : 'Отклонено'
-                      }</span>`
-                }
-              </div>
-            </div>
-          `;
-        })
-        .join('');
-    }
-  } else {
-    counter.classList.add('hidden');
-  }
-
-  if (canManageTasks) {
-    const manageEl = document.getElementById('admin-tasks-manage');
-    manageEl.innerHTML = tasks
-      .map((t) => {
-        const cat = CAT_META[t.category] || { label: t.category };
-        const metaParts = [cat.label];
-        if (t.is_daily) metaParts.push('Ежедневное');
-        if (t.max_slots > 0) metaParts.push(`Мест: ${t.occupied_slots}/${t.max_slots}`);
-        if (t.expires_at) {
-          metaParts.push(t.is_expired ? 'Истекло' : `До ${new Date(t.expires_at).toLocaleString('ru-RU')}`);
-        }
-        metaParts.push(t.is_active ? 'Активно' : 'Скрыто');
-
-        return `
-          <div class="list-item">
-            <div style="flex:1;min-width:170px;">
-              <strong>${escapeHtml(t.title)}</strong> <span style="color:var(--crimson-soft);">(+${t.reward})</span>
-              <div class="muted" style="font-size:11.5px;">${metaParts.join(' • ')}</div>
-            </div>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <button type="button" class="btn btn-ghost btn-sm" data-action="edit-task" data-task-id="${t.id}" title="Редактировать">${UI_SVG.edit}</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-action="toggle-task" data-task-id="${t.id}">${t.is_active ? 'Скрыть' : 'Включить'}</button>
-              <button type="button" class="btn btn-danger btn-sm" data-action="delete-task" data-task-id="${t.id}" data-task-title="${escapeAttr(t.title)}" title="Удалить задание">${UI_SVG.trash}</button>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-  }
-
-  if (admin && canManageUsers) {
-    renderAssignRoleQuickPerms();
-
-    const permsLabels = {};
-    (appState.permissions_meta || []).forEach((p) => {
-      permsLabels[p.key] = p.short;
-    });
-
-    document.getElementById('owner-users-list').innerHTML = admin.users
-      .map((u) => {
-        const canDelete = u.role !== 'administrator' && u.discord_id !== appState.user.discord_id;
-        const customMap = u.custom_permissions || {};
-        const customPills = Object.entries(customMap)
-          .map(([k, v]) => {
-            const lbl = permsLabels[k] || k;
-            return `<span class="perm-pill ${v ? 'perm-pill-add' : 'perm-pill-deny'}">${v ? '+' : '-'}${escapeHtml(lbl)}</span>`;
-          })
-          .join('');
-
-        return `
-          <div class="list-item">
-            <div style="display:flex;align-items:center;gap:10px;min-width:210px;flex:1;">
-              <img src="${safeAvatarUrl(u.avatar_url)}" class="avatar-sm" alt="" />
-              <div>
-                <strong>${escapeHtml(u.global_name || u.username)}</strong>
-                <div class="muted mono-id">ID: ${escapeHtml(u.discord_id)} • ${u.xp} Сакуры</div>
-                ${customPills ? `<div class="user-perm-pills">${customPills}</div>` : ''}
-              </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
-              <button type="button" class="btn btn-pink btn-sm" data-action="edit-user-perms" data-discord-id="${escapeAttr(u.discord_id)}" title="Изменить роль и индивидуальные права">
-                ${UI_SVG.shield} Права
-              </button>
-              ${
-                canDelete
-                  ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-user" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Удалить пользователя">${UI_SVG.trash}</button>`
-                  : ''
-              }
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-  }
-
-  if (admin && canViewAudit) {
-    document.getElementById('owner-audit-list').innerHTML = admin.audit_logs
-      .map(
-        (l) => `
-        <div class="list-item" style="padding:8px 11px;">
-          <div style="font-size:12px;">
-            <strong style="color:var(--crimson-soft);">[${escapeHtml(l.action)}]</strong> ${escapeHtml(l.details)}
-            <div class="muted" style="font-size:11px;">Actor: ${escapeHtml(l.actor_discord_id)} • ${new Date(l.created_at).toLocaleString('ru-RU')}</div>
-          </div>
-        </div>
-      `
-      )
-      .join('');
-  }
+  const col = viewport.querySelector(`[data-tier-col="${target.tier}"]`);
+  if (!col) return;
+  const targetLeft = col.offsetLeft - viewport.clientWidth / 2 + col.clientWidth / 2;
+  viewport.scrollTo({
+    left: Math.max(0, targetLeft),
+    behavior: smooth ? 'smooth' : 'auto',
+  });
 }
 
 function renderTasks() {
@@ -666,50 +702,67 @@ function renderTasks() {
 
   const grid = document.getElementById('tasks-grid');
   if (!filtered.length) {
-    grid.innerHTML = `<div class="muted" style="font-size:13px;">В этой категории пока нет активных заданий.</div>`;
+    grid.innerHTML = `<div class="muted">В этой категории пока нет активных заданий.</div>`;
     return;
   }
 
   grid.innerHTML = filtered
     .map((t) => {
-      const cat = CAT_META[t.category] || { label: t.category, icon: '/static/icons/ui/cat_chat.svg' };
+      const cat = CAT_META[t.category] || { label: t.category, icon: 'gamepad' };
       const modeLabel = t.is_daily ? 'Ежедневное' : t.repeatable ? 'Многоразовое' : 'Разовое';
-      const dailyBadgeHtml = t.is_daily ? `<span class="daily-badge">Ежедневное</span>` : '';
+      const dailyBadgeHtml = t.is_daily
+        ? `<span class="daily-badge">${iconHtml('boost', 'ico ico-xs')}<span>Ежедневное</span></span>`
+        : '';
 
       let slotsBadgeHtml = '';
       if (t.max_slots > 0) {
         const isFull = t.slots_left <= 0;
-        slotsBadgeHtml = `<span class="slots-badge ${isFull ? 'slots-full' : ''}">Мест: ${t.occupied_slots}/${t.max_slots}</span>`;
+        slotsBadgeHtml = `
+          <span class="slots-badge ${isFull ? 'slots-full' : ''}">
+            ${iconHtml('fire', 'ico ico-xs')}
+            <span>Мест: ${t.occupied_slots}/${t.max_slots}</span>
+          </span>
+        `;
       }
 
       let timerHtml = '';
       if (t.expires_at) {
         if (t.is_expired) {
-          timerHtml = `<div class="timer-strip timer-expired"><span>Срок действия задания истёк</span></div>`;
+          timerHtml = `<div class="timer-strip timer-expired"><span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Срок истёк</span></span></div>`;
         } else {
-          timerHtml = `<div class="timer-strip"><span>До окончания:</span><strong data-countdown="${escapeAttr(t.expires_at)}" data-kind="expire">--:--:--</strong></div>`;
+          timerHtml = `
+            <div class="timer-strip">
+              <span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Осталось:</span></span>
+              <strong data-countdown="${escapeAttr(t.expires_at)}" data-kind="expire">--:--:--</strong>
+            </div>
+          `;
         }
       } else if (t.is_daily && t.daily_reset_at) {
-        timerHtml = `<div class="timer-strip timer-daily"><span>Сброс через:</span><strong data-countdown="${escapeAttr(t.daily_reset_at)}" data-kind="daily">--:--:--</strong></div>`;
+        timerHtml = `
+          <div class="timer-strip timer-daily">
+            <span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Сброс через:</span></span>
+            <strong data-countdown="${escapeAttr(t.daily_reset_at)}" data-kind="daily">--:--:--</strong>
+          </div>
+        `;
       }
 
       const btnHtml = t.can_submit
-        ? `<button type="button" class="btn btn-sakura btn-sm" data-action="open-submit-task" data-task-id="${t.id}" data-task-title="${escapeAttr(t.title)}">Сдать отчёт</button>`
+        ? `<button type="button" class="btn btn-crimson btn-sm" data-action="open-submit" data-task-id="${t.id}" data-task-title="${escapeAttr(t.title)}">Сдать отчёт</button>`
         : `<button type="button" class="btn btn-ghost btn-sm" disabled>${escapeHtml(t.block_reason || 'Недоступно')}</button>`;
 
       return `
         <div class="task-card ${t.is_daily ? 'daily-card' : ''} ${t.is_expired ? 'expired-card' : ''}">
           <div>
-            <div class="task-card-top">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
               <div class="task-badges-row">
-                <span class="cat-badge"><img src="${cat.icon}" alt="" />${cat.label} • ${modeLabel}</span>
+                <span class="cat-badge">${iconHtml(cat.icon, 'ico ico-xs')}<span>${cat.label} • ${modeLabel}</span></span>
                 ${dailyBadgeHtml}
                 ${slotsBadgeHtml}
               </div>
-              <span class="reward-tag"><img src="/static/icons/ui/sakura_currency.svg" alt="" />+${t.reward}</span>
+              <span class="reward-tag">+${t.reward} ${iconHtml('sakura', 'ico ico-xs')}</span>
             </div>
-            <div style="font-weight:700;font-size:15px;margin-bottom:5px;">${escapeHtml(t.title)}</div>
-            <div class="muted" style="font-size:12.5px;line-height:1.4;">${escapeHtml(t.description)}</div>
+            <div style="font-weight:800;font-size:15px;margin-bottom:5px;color:#fff;">${escapeHtml(t.title)}</div>
+            <div class="muted" style="font-size:12.5px;">${escapeHtml(t.description)}</div>
             ${timerHtml}
           </div>
           ${btnHtml}
@@ -719,62 +772,259 @@ function renderTasks() {
     .join('');
 }
 
-function renderRewardIconPicker(selectedPath) {
-  const picker = document.getElementById('reward-icon-picker');
-  const icons = appState?.prize_icons || publicConfig?.prize_icons || [];
-  const current = selectedPath || (icons[0]?.path || '/static/icons/prizes/prize_sakura_points.png');
-  document.getElementById('reward-icon').value = current;
+function renderMySubmissions(my_submissions) {
+  const el = document.getElementById('my-submissions-list');
+  if (!my_submissions.length) {
+    el.innerHTML = `<div class="muted">Вы ещё не отправляли отчёты по заданиям.</div>`;
+    return;
+  }
+  el.innerHTML = my_submissions
+    .map((s) => {
+      const stMap = {
+        pending: ['st-pending', 'timer', 'На проверке'],
+        approved: ['st-approved', 'sakura', `Одобрено (+${s.task_reward})`],
+        rejected: ['st-rejected', 'emoji-angry', 'Отклонено'],
+      };
+      const [cls, ico, label] = stMap[s.status] || ['st-pending', 'timer', s.status];
+      return `
+        <div class="list-item">
+          <div>
+            <strong>${escapeHtml(s.task_title)}</strong>
+            <div class="muted" style="font-size:12px;">Пруф: ${escapeHtml(s.proof)}</div>
+            ${s.review_note ? `<div style="font-size:12px;color:#ff9eb0;margin-top:3px;">Комментарий: ${escapeHtml(s.review_note)}</div>` : ''}
+          </div>
+          <span class="status-pill ${cls}">${iconHtml(ico, 'ico ico-xs')}<span>${label}</span></span>
+        </div>
+      `;
+    })
+    .join('');
+}
 
-  picker.innerHTML = icons
+function renderLeaderboard(leaderboard) {
+  const spotlightBox = document.getElementById('top-spotlight-container');
+  const lbEl = document.getElementById('leaderboard-list');
+
+  if (!leaderboard.length) {
+    spotlightBox.innerHTML = '';
+    lbEl.innerHTML = `<div class="muted">Рейтинг пока пуст.</div>`;
+    return;
+  }
+
+  const top1 = leaderboard[0];
+  spotlightBox.innerHTML = `
+    <div class="spotlight-banner">
+      <div class="spotlight-pills">
+        <span class="banner-pill pill-crimson">${iconHtml('fire', 'ico ico-xs')}<span>#Самый активный</span></span>
+        <span class="banner-pill">${iconHtml('double-sakura', 'ico ico-xs')}<span>#Сезон Ханами</span></span>
+      </div>
+      <div class="spotlight-grid">
+        <div class="spotlight-user-box">
+          <img src="${safeAvatarUrl(top1.avatar_url)}" class="spotlight-avatar" alt="leader" />
+          <div>
+            <div class="spotlight-name">${escapeHtml(top1.global_name || top1.username)}</div>
+            <div class="spotlight-role-line">
+              <span>Роль:</span>
+              <span class="role-badge role-${top1.role}">${roleBadgeHtml(top1.role)}</span>
+              <span>• Уровень ${top1.level}</span>
+            </div>
+          </div>
+        </div>
+        <div class="spotlight-score-box">
+          <div class="spotlight-score-val">${top1.xp}</div>
+          <div class="spotlight-score-sub">${iconHtml('sakura', 'ico ico-xs')}<span>Валюта • Сакура</span></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  lbEl.innerHTML = leaderboard
     .map(
-      (ico) => `
-      <button type="button" class="icon-pick-btn ${ico.path === current ? 'selected' : ''}" data-pick-icon="${escapeAttr(ico.path)}" title="${escapeAttr(ico.label)}">
-        <img src="${escapeAttr(ico.path)}" alt="${escapeAttr(ico.label)}" />
-        <span>${escapeHtml(ico.label)}</span>
-      </button>
+      (item, idx) => `
+      <div class="list-item">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <strong style="width:28px;color:${idx === 0 ? 'var(--gold)' : idx < 3 ? 'var(--crimson-soft)' : 'var(--text-muted)'};">#${idx + 1}</strong>
+          <img src="${safeAvatarUrl(item.avatar_url)}" class="avatar-sm" alt="" />
+          <div>
+            <strong>${escapeHtml(item.global_name || item.username)}</strong>
+            <span class="role-badge role-${item.role}" style="margin-left:6px;">${roleBadgeHtml(item.role)}</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="muted">Ур. ${item.level} •</span>
+          <strong style="color:var(--crimson-soft);">${item.xp}</strong>
+          ${iconHtml('sakura', 'ico ico-xs')}
+        </div>
+      </div>
     `
     )
     .join('');
 }
 
-function openAddRewardModal(insertBeforeTier = null) {
-  const sorted = [...appState.rewards].sort((a, b) => a.tier - b.tier);
-  const posWrap = document.getElementById('reward-insert-pos-wrap');
-  const posSelect = document.getElementById('reward-insert-before');
+function renderAdminSection(admin, tasks, isAdministrator) {
+  const pending = admin.submissions.filter((s) => s.status === 'pending');
+  const counter = document.getElementById('pending-counter');
+  counter.textContent = pending.length;
+  counter.classList.toggle('hidden', pending.length === 0);
 
-  const options = [
-    `<option value="">В конец (Уровень ${sorted.length + 1})</option>`,
-    ...sorted.map(
-      (r) => `<option value="${r.tier}">Перед уровнем ${r.tier} («${escapeHtml(r.title)}» — ${r.required_xp} Сакуры)</option>`
-    ),
-  ];
-  posSelect.innerHTML = options.join('');
-  posSelect.value = insertBeforeTier ? String(insertBeforeTier) : '';
-  posWrap.classList.remove('hidden');
-
-  let suggestedXp = 150;
-  if (insertBeforeTier) {
-    const target = sorted.find((r) => r.tier === insertBeforeTier);
-    const prev = sorted.find((r) => r.tier === insertBeforeTier - 1);
-    if (target && prev) {
-      suggestedXp = Math.round((Number(prev.required_xp) + Number(target.required_xp)) / 2);
-    } else if (target) {
-      suggestedXp = Math.max(0, Math.round(Number(target.required_xp) / 2));
-    }
-  } else if (sorted.length) {
-    suggestedXp = Number(sorted[sorted.length - 1].required_xp) + 150;
+  const queueEl = document.getElementById('admin-queue-list');
+  if (!admin.submissions.length) {
+    queueEl.innerHTML = `<div class="muted">Заявок пока нет.</div>`;
+  } else {
+    queueEl.innerHTML = admin.submissions
+      .map((s) => {
+        const isPending = s.status === 'pending';
+        return `
+          <div class="list-item" style="align-items:flex-start;">
+            <div style="flex:1;min-width:190px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
+                <strong>${escapeHtml(s.user_global_name)}</strong>
+                <span class="muted" style="font-size:11px;">(${s.user_discord_id})</span>
+              </div>
+              <div style="font-weight:700;color:var(--crimson-soft);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <span>${escapeHtml(s.task_title)} (+${s.task_reward})</span>
+                ${iconHtml('sakura', 'ico ico-xs')}
+              </div>
+              <div style="font-size:12.5px;margin-top:4px;word-break:break-all;">Пруф: <strong>${escapeHtml(s.proof)}</strong></div>
+              ${s.comment ? `<div class="muted" style="font-size:12px;">Комментарий: ${escapeHtml(s.comment)}</div>` : ''}
+            </div>
+            <div>
+              ${
+                isPending
+                  ? `<div style="display:flex;gap:6px;">
+                      <button type="button" class="btn btn-success btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review="approve">${UI_SVG.check}<span>Одобрить</span></button>
+                      <button type="button" class="btn btn-danger btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review="reject">${UI_SVG.close}<span>Отклонить</span></button>
+                     </div>`
+                  : `<span class="status-pill ${s.status === 'approved' ? 'st-approved' : 'st-rejected'}">${
+                      s.status === 'approved' ? 'Одобрено' : 'Отклонено'
+                    }</span>`
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
   }
 
+  const manageEl = document.getElementById('admin-tasks-manage');
+  manageEl.innerHTML = tasks
+    .map((t) => {
+      const cat = CAT_META[t.category] || { label: t.category };
+      const metaParts = [cat.label];
+      if (t.is_daily) metaParts.push('Ежедневное');
+      if (t.max_slots > 0) metaParts.push(`Мест: ${t.occupied_slots}/${t.max_slots}`);
+      if (t.expires_at) {
+        metaParts.push(t.is_expired ? 'Истекло' : `До ${new Date(t.expires_at).toLocaleString('ru-RU')}`);
+      }
+      metaParts.push(t.is_active ? 'Активно' : 'Скрыто');
+
+      return `
+        <div class="list-item">
+          <div style="flex:1;min-width:170px;">
+            <strong>${escapeHtml(t.title)}</strong> <span style="color:var(--crimson-soft);">(+${t.reward})</span>
+            <div class="muted" style="font-size:11.5px;">${metaParts.join(' • ')}</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="edit-task" data-task-id="${t.id}" title="Редактировать">${UI_SVG.edit}</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="toggle-task" data-task-id="${t.id}">${t.is_active ? 'Скрыть' : 'Включить'}</button>
+            <button type="button" class="btn btn-danger btn-sm" data-action="delete-task" data-task-id="${t.id}" data-task-title="${escapeAttr(t.title)}" title="Удалить задание">${UI_SVG.trash}</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  if (isAdministrator) {
+    document.getElementById('owner-users-list').innerHTML = admin.users
+      .map((u) => {
+        const canDelete = u.role !== 'administrator' && u.discord_id !== appState.user.discord_id;
+        const delBtnHtml = canDelete
+          ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-user" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Удалить пользователя из базы и топа">${UI_SVG.trash}</button>`
+          : '';
+        return `
+        <div class="list-item">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="${safeAvatarUrl(u.avatar_url)}" class="avatar-sm" alt="" />
+            <div>
+              <strong>${escapeHtml(u.global_name)}</strong>
+              <div class="muted" style="font-size:11px;">ID: ${u.discord_id} • ${u.xp} Сакуры</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
+            ${delBtnHtml}
+          </div>
+        </div>
+      `;
+      })
+      .join('');
+
+    document.getElementById('owner-audit-list').innerHTML = admin.audit_logs
+      .map(
+        (l) => `
+        <div class="list-item" style="padding:9px 12px;">
+          <div style="font-size:12px;">
+            <strong style="color:var(--crimson-soft);">[${escapeHtml(l.action)}]</strong> ${escapeHtml(l.details)}
+            <div class="muted" style="font-size:11px;">Actor: ${l.actor_discord_id} • ${new Date(l.created_at).toLocaleString('ru-RU')}</div>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+  }
+}
+
+// ==========================================
+// ICON PICKER & MODALS
+// ==========================================
+
+function renderIconPicker(selectedKey) {
+  const grid = document.getElementById('icon-picker-grid');
+  if (!grid) return;
+  const resolved = resolveIconKey(selectedKey);
+  document.getElementById('reward-icon').value = resolved;
+  const preview = document.getElementById('reward-modal-preview-ico');
+  if (preview) preview.src = `/static/assets/icons/${resolved}.png`;
+
+  grid.innerHTML = CUSTOM_ICONS.map(
+    (ic) => `
+      <button type="button" class="icon-pick-btn ${ic.key === resolved ? 'selected' : ''}" data-pick-icon="${ic.key}" title="${escapeAttr(ic.label)}">
+        <img src="/static/assets/icons/${ic.key}.png" alt="${escapeAttr(ic.label)}" />
+      </button>
+    `
+  ).join('');
+}
+
+function selectRewardIcon(key) {
+  const resolved = resolveIconKey(key);
+  document.getElementById('reward-icon').value = resolved;
+  const preview = document.getElementById('reward-modal-preview-ico');
+  if (preview) preview.src = `/static/assets/icons/${resolved}.png`;
+  document.querySelectorAll('#icon-picker-grid .icon-pick-btn').forEach((btn) => {
+    btn.classList.toggle('selected', btn.dataset.pickIcon === resolved);
+  });
+}
+
+function openModal(id) { document.getElementById(id)?.classList.add('open'); }
+function closeModal(id) { document.getElementById(id)?.classList.remove('open'); }
+
+function toggleCustomDuration(prefix) {
+  const select = document.getElementById(`${prefix}-task-duration`);
+  const wrap = document.getElementById(`${prefix}-task-custom-exp-wrap`);
+  if (select && wrap) wrap.classList.toggle('hidden', select.value !== 'custom');
+}
+
+function openAddRewardModal() {
+  const sorted = [...appState.rewards].sort((a, b) => a.tier - b.tier);
+  const lastXp = sorted.length ? Number(sorted[sorted.length - 1].required_xp) : 0;
+
   document.getElementById('reward-edit-tier').value = '';
-  document.getElementById('reward-modal-heading').textContent = insertBeforeTier
-    ? `Вставить уровень перед Ур. ${insertBeforeTier}`
-    : `Добавить уровень ${sorted.length + 1}`;
+  document.getElementById('reward-modal-heading').textContent = `Добавить уровень ${sorted.length + 1}`;
   document.getElementById('reward-title').value = '';
   document.getElementById('reward-desc').value = '';
-  document.getElementById('reward-xp').value = String(suggestedXp);
+  document.getElementById('reward-xp').value = lastXp + 150;
   document.getElementById('reward-premium').checked = false;
-  renderRewardIconPicker('/static/icons/prizes/prize_sakura_points.png');
-  document.getElementById('reward-modal').classList.add('open');
+  renderIconPicker('chest');
+  openModal('reward-modal');
 }
 
 function openEditRewardModal(tier) {
@@ -782,40 +1032,32 @@ function openEditRewardModal(tier) {
   if (!item) return;
 
   document.getElementById('reward-edit-tier').value = String(tier);
-  document.getElementById('reward-insert-pos-wrap').classList.add('hidden');
   document.getElementById('reward-modal-heading').textContent = `Редактировать уровень ${tier}`;
   document.getElementById('reward-title').value = item.title;
   document.getElementById('reward-desc').value = item.description;
-  document.getElementById('reward-xp').value = String(item.required_xp);
+  document.getElementById('reward-xp').value = item.required_xp;
   document.getElementById('reward-premium').checked = Boolean(item.is_premium);
-  renderRewardIconPicker(item.icon);
-  document.getElementById('reward-modal').classList.add('open');
+  renderIconPicker(item.icon);
+  openModal('reward-modal');
 }
 
 async function saveRewardTier(e) {
   e.preventDefault();
   const editTier = document.getElementById('reward-edit-tier').value.trim();
-  const insertBeforeVal = document.getElementById('reward-insert-before').value.trim();
-
   const payload = {
     title: document.getElementById('reward-title').value.trim(),
     description: document.getElementById('reward-desc').value.trim(),
-    icon: document.getElementById('reward-icon').value.trim() || '/static/icons/prizes/prize_sakura_points.png',
+    icon: resolveIconKey(document.getElementById('reward-icon').value),
     required_xp: Number(document.getElementById('reward-xp').value),
     is_premium: document.getElementById('reward-premium').checked,
-    insert_before_tier: !editTier && insertBeforeVal ? Number(insertBeforeVal) : null,
   };
-
   try {
     if (editTier) {
       await api(`/api/admin/rewards/${editTier}`, { method: 'PUT', body: JSON.stringify(payload) });
       showToast(`Уровень ${editTier} обновлён!`, 'success');
     } else {
-      const res = await api('/api/admin/rewards', { method: 'POST', body: JSON.stringify(payload) });
-      showToast(
-        res.inserted_before ? `Новый уровень вставлен на позицию ${res.tier}!` : `Уровень ${res.tier} добавлен!`,
-        'success'
-      );
+      await api('/api/admin/rewards', { method: 'POST', body: JSON.stringify(payload) });
+      showToast('Новый уровень добавлен!', 'success');
     }
     closeModal('reward-modal');
     await refreshState();
@@ -828,6 +1070,7 @@ async function deleteRewardTier(tier) {
   const confirmed = await openActivityDialog({
     title: `Удалить уровень ${tier}?`,
     message: 'Последующие уровни Баттл-пасса сдвинутся по порядку.',
+    mode: 'confirm',
     confirmText: 'Удалить',
     danger: true,
   });
@@ -849,7 +1092,7 @@ async function swapRewards(tierA, tierB) {
       method: 'POST',
       body: JSON.stringify({ tier_a: tierA, tier_b: tierB }),
     });
-    showToast(`Уровни ${tierA} и ${tierB} поменялись местами`, 'success');
+    showToast(`Уровни ${tierA} и ${tierB} поменялись местами!`, 'success');
     await refreshState();
   } catch (err) {
     showToast(err.message, 'error');
@@ -859,31 +1102,42 @@ async function swapRewards(tierA, tierB) {
 async function claimReward(tier) {
   try {
     await api(`/api/rewards/${tier}/claim`, { method: 'POST' });
-    showToast(`Награда уровня ${tier} получена!`, 'success');
+    if (petalBurstCallback) petalBurstCallback();
+    showToast(`Награда ${tier} уровня получена!`, 'success');
     await refreshState();
   } catch (err) {
     showToast(err.message, 'error');
   }
 }
 
-function openSubmitModal(id, title) {
-  document.getElementById('modal-task-id').value = String(id);
-  document.getElementById('modal-task-title').textContent = title;
+async function claimAllRewards() {
+  try {
+    const res = await api('/api/rewards/claim-all', { method: 'POST' });
+    if (petalBurstCallback) petalBurstCallback();
+    showToast(`Получено наград: ${res.count}!`, 'success');
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function openSubmitModal(taskId, taskTitle) {
+  document.getElementById('modal-task-id').value = taskId;
+  document.getElementById('modal-task-title').textContent = taskTitle;
   document.getElementById('modal-proof').value = '';
   document.getElementById('modal-comment').value = '';
-  document.getElementById('submit-modal').classList.add('open');
+  openModal('submit-modal');
 }
 
 async function confirmSubmitTask(e) {
   e.preventDefault();
   const taskId = document.getElementById('modal-task-id').value;
+  const proof = document.getElementById('modal-proof').value;
+  const comment = document.getElementById('modal-comment').value;
   try {
     await api(`/api/tasks/${taskId}/submit`, {
       method: 'POST',
-      body: JSON.stringify({
-        proof: document.getElementById('modal-proof').value,
-        comment: document.getElementById('modal-comment').value,
-      }),
+      body: JSON.stringify({ proof, comment }),
     });
     closeModal('submit-modal');
     showToast('Отчёт отправлен на проверку!', 'success');
@@ -919,12 +1173,6 @@ async function reviewSub(subId, action) {
   }
 }
 
-function toggleCustomDuration(prefix) {
-  const sel = document.getElementById(`${prefix}-task-duration`);
-  const wrap = document.getElementById(`${prefix}-task-custom-exp-wrap`);
-  if (sel && wrap) wrap.classList.toggle('hidden', sel.value !== 'custom');
-}
-
 async function createTask(e) {
   e.preventDefault();
   try {
@@ -943,7 +1191,7 @@ async function createTask(e) {
     });
     e.target.reset();
     toggleCustomDuration('new');
-    showToast('Задание добавлено!', 'success');
+    showToast('Задание опубликовано!', 'success');
     await refreshState();
   } catch (err) {
     showToast(err.message, 'error');
@@ -953,17 +1201,17 @@ async function createTask(e) {
 function openEditTaskModal(taskId) {
   const t = appState.tasks.find((item) => item.id === taskId);
   if (!t) return;
-  document.getElementById('edit-task-id').value = String(t.id);
+  document.getElementById('edit-task-id').value = t.id;
   document.getElementById('edit-task-title').value = t.title;
   document.getElementById('edit-task-desc').value = t.description;
   document.getElementById('edit-task-cat').value = t.category;
-  document.getElementById('edit-task-reward').value = String(t.reward);
+  document.getElementById('edit-task-reward').value = t.reward;
   document.getElementById('edit-task-mode').value = t.is_daily ? 'daily' : t.repeatable ? 'repeatable' : 'once';
-  document.getElementById('edit-task-slots').value = String(t.max_slots || 0);
+  document.getElementById('edit-task-slots').value = t.max_slots || 0;
   document.getElementById('edit-task-duration').value = 'keep';
   document.getElementById('edit-task-custom-exp').value = '';
   toggleCustomDuration('edit');
-  document.getElementById('edit-task-modal').classList.add('open');
+  openModal('edit-task-modal');
 }
 
 async function saveEditedTask(e) {
@@ -1004,7 +1252,8 @@ async function toggleTask(taskId) {
 async function deleteTask(taskId, taskTitle = '') {
   const confirmed = await openActivityDialog({
     title: 'Удалить задание?',
-    message: `Задание «${taskTitle || '#' + taskId}» и связанные с ним заявки будут удалены. Уже начисленная Сакура сохранится.`,
+    message: `Задание «${taskTitle || '#' + taskId}» и связанные с ним заявки будут удалены. Уже начисленная модераторам Сакура сохранится.`,
+    mode: 'confirm',
     confirmText: 'Удалить задание',
     danger: true,
   });
@@ -1019,32 +1268,27 @@ async function deleteTask(taskId, taskTitle = '') {
   }
 }
 
-function renderAssignRoleQuickPerms() {
-  const box = document.getElementById('assign-role-perms-box');
-  if (!box || box.dataset.ready === '1') return;
-  const meta = appState?.permissions_meta || [];
-  box.innerHTML = meta
-    .map(
-      (p) => `
-      <label class="perm-quick-item" title="${escapeAttr(p.description)}">
-        <input type="checkbox" data-quick-perm="${escapeAttr(p.key)}" />
-        <span>+${escapeHtml(p.short)}</span>
-      </label>
-    `
-    )
-    .join('');
-  box.dataset.ready = '1';
+async function deleteUser(discordId, userName = '') {
+  const confirmed = await openActivityDialog({
+    title: 'Удалить пользователя?',
+    message: `Пользователь ${userName || discordId} (ID: ${discordId}) будет полностью удалён из базы, очереди отчётов и топа.`,
+    mode: 'confirm',
+    confirmText: 'Удалить',
+    danger: true,
+  });
+  if (!confirmed) return;
+
+  try {
+    await api(`/api/owner/users/${encodeURIComponent(discordId)}`, { method: 'DELETE' });
+    showToast(`Пользователь ${userName || discordId} удалён из базы и топа`, 'success');
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 async function assignRole(e) {
   e.preventDefault();
-  const custom_permissions = {};
-  document.querySelectorAll('#assign-role-perms-box input[data-quick-perm]').forEach((cb) => {
-    if (cb.checked) {
-      custom_permissions[cb.dataset.quickPerm] = true;
-    }
-  });
-
   try {
     await api('/api/owner/roles', {
       method: 'POST',
@@ -1052,94 +1296,10 @@ async function assignRole(e) {
         discord_id: document.getElementById('role-discord-id').value.trim(),
         display_name: document.getElementById('role-display-name').value.trim(),
         role: document.getElementById('role-select').value,
-        custom_permissions,
       }),
     });
     e.target.reset();
-    showToast('Роль и права пользователя сохранены!', 'success');
-    await refreshState();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-}
-
-function openUserPermsModal(discordId) {
-  const u = appState?.admin?.users?.find((item) => item.discord_id === discordId);
-  if (!u) return;
-
-  document.getElementById('perms-user-discord-id').value = u.discord_id;
-  document.getElementById('perms-user-avatar').src = safeAvatarUrl(u.avatar_url);
-  document.getElementById('perms-user-name').textContent = u.global_name || u.username;
-  document.getElementById('perms-user-id-label').textContent = `ID: ${u.discord_id}`;
-  document.getElementById('perms-user-role').value = u.role;
-
-  editingUserPermsDraft = {};
-  const existingCustom = u.custom_permissions || {};
-  (appState.permissions_meta || []).forEach((p) => {
-    if (typeof existingCustom[p.key] === 'boolean') {
-      editingUserPermsDraft[p.key] = existingCustom[p.key];
-    } else {
-      editingUserPermsDraft[p.key] = null;
-    }
-  });
-
-  renderPermsMatrix();
-  document.getElementById('user-perms-modal').classList.add('open');
-}
-
-function renderPermsMatrix() {
-  const selectedRole = document.getElementById('perms-user-role').value;
-  const roleDefaults = (appState.role_defaults || {})[selectedRole] || {};
-  const isAdminRole = selectedRole === 'administrator';
-
-  document.getElementById('perms-admin-note').classList.toggle('hidden', !isAdminRole);
-  const listEl = document.getElementById('perms-matrix-list');
-  listEl.classList.toggle('hidden', isAdminRole);
-  if (isAdminRole) return;
-
-  listEl.innerHTML = (appState.permissions_meta || [])
-    .map((p) => {
-      const val = editingUserPermsDraft[p.key];
-      const defAllowed = Boolean(roleDefaults[p.key]);
-      const defLabel = defAllowed ? 'По роли (Да)' : 'По роли (Нет)';
-
-      return `
-        <div class="perm-row">
-          <div class="perm-row-info">
-            <div class="perm-row-title">${escapeHtml(p.label)}</div>
-            <div class="perm-row-desc">${escapeHtml(p.description)}</div>
-          </div>
-          <div class="perm-seg-group">
-            <button type="button" class="perm-seg-btn ${val === null ? 'active-inherit' : ''}" data-set-perm="${escapeAttr(p.key)}" data-perm-val="inherit">${defLabel}</button>
-            <button type="button" class="perm-seg-btn ${val === true ? 'active-allow' : ''}" data-set-perm="${escapeAttr(p.key)}" data-perm-val="allow">Выдать</button>
-            <button type="button" class="perm-seg-btn ${val === false ? 'active-deny' : ''}" data-set-perm="${escapeAttr(p.key)}" data-perm-val="deny">Запретить</button>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
-}
-
-async function saveUserPermissions(e) {
-  e.preventDefault();
-  const discordId = document.getElementById('perms-user-discord-id').value;
-  const role = document.getElementById('perms-user-role').value;
-  const custom_permissions = {};
-  if (role !== 'administrator') {
-    Object.entries(editingUserPermsDraft).forEach(([k, v]) => {
-      if (typeof v === 'boolean') {
-        custom_permissions[k] = v;
-      }
-    });
-  }
-
-  try {
-    await api(`/api/owner/users/${encodeURIComponent(discordId)}/permissions`, {
-      method: 'PUT',
-      body: JSON.stringify({ role, custom_permissions }),
-    });
-    closeModal('user-perms-modal');
-    showToast('Права пользователя обновлены!', 'success');
+    showToast('Права доступа обновлены!', 'success');
     await refreshState();
   } catch (err) {
     showToast(err.message, 'error');
@@ -1165,92 +1325,159 @@ async function adjustXp(e) {
   }
 }
 
-async function deleteUser(discordId, userName = '') {
-  const confirmed = await openActivityDialog({
-    title: 'Удалить пользователя?',
-    message: `Пользователь ${userName || discordId} (ID: ${discordId}) будет полностью удалён из базы, очереди отчётов и топа.`,
-    confirmText: 'Удалить',
-    danger: true,
+function filterTasks(cat) {
+  currentFilter = cat;
+  document.querySelectorAll('#task-filter-bar button').forEach((btn) => {
+    const selected = btn.dataset.cat === cat;
+    btn.classList.toggle('btn-crimson', selected);
+    btn.classList.toggle('btn-ghost', !selected);
   });
-  if (!confirmed) return;
-
-  try {
-    await api(`/api/owner/users/${encodeURIComponent(discordId)}`, { method: 'DELETE' });
-    showToast(`Пользователь ${userName || discordId} удалён`, 'success');
-    await refreshState();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
+  renderTasks();
+  updateCountdowns();
 }
 
-function closeModal(id) {
-  const el = document.getElementById(id);
-  if (el) el.classList.remove('open');
+// ==========================================
+// HORIZONTAL TRACK WHEEL & DESKTOP DRAG-PAN (TOUCH USES NATIVE MOMENTUM)
+// ==========================================
+
+function setupBattlePassTrackScroll() {
+  const viewport = document.getElementById('bp-track-viewport');
+  if (!viewport) return;
+
+  viewport.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        viewport.scrollLeft += (e.deltaY * 1.15) / currentStageScale;
+      }
+    },
+    { passive: false }
+  );
+
+  let isDown = false;
+  let startX = 0;
+  let scrollStart = 0;
+
+  viewport.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('button, input, [draggable="true"]')) return;
+    isDown = true;
+    startX = e.pageX;
+    scrollStart = viewport.scrollLeft;
+    viewport.classList.add('is-panning');
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!isDown) return;
+    isDown = false;
+    viewport.classList.remove('is-panning');
+  });
+
+  viewport.addEventListener('mousemove', (e) => {
+    if (!isDown) return;
+    e.preventDefault();
+    const dx = (e.pageX - startX) / currentStageScale;
+    viewport.scrollLeft = scrollStart - dx * 1.2;
+  });
+
+  document.getElementById('btn-scroll-left')?.addEventListener('click', () => {
+    viewport.scrollBy({ left: -450, behavior: 'smooth' });
+  });
+  document.getElementById('btn-scroll-right')?.addEventListener('click', () => {
+    viewport.scrollBy({ left: 450, behavior: 'smooth' });
+  });
+  document.getElementById('btn-jump-current')?.addEventListener('click', () => {
+    scrollToCurrentTier(true);
+  });
+
+  const road = document.getElementById('bp-track-road');
+  road.addEventListener('dragstart', (e) => {
+    const card = e.target.closest('.bp-card[data-drag-tier]');
+    if (!card) return;
+    draggedTier = Number(card.dataset.dragTier);
+    card.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  road.addEventListener('dragover', (e) => {
+    const card = e.target.closest('.bp-card[data-drag-tier]');
+    if (!card) return;
+    e.preventDefault();
+    card.classList.add('drag-over');
+  });
+  road.addEventListener('dragleave', (e) => {
+    const card = e.target.closest('.bp-card[data-drag-tier]');
+    if (card) card.classList.remove('drag-over');
+  });
+  road.addEventListener('drop', async (e) => {
+    const card = e.target.closest('.bp-card[data-drag-tier]');
+    if (!card) return;
+    e.preventDefault();
+    card.classList.remove('drag-over');
+    const targetTier = Number(card.dataset.dragTier);
+    if (draggedTier && draggedTier !== targetTier) {
+      const from = draggedTier;
+      draggedTier = null;
+      await swapRewards(from, targetTier);
+    }
+  });
+  road.addEventListener('dragend', () => {
+    draggedTier = null;
+    road.querySelectorAll('.bp-card').forEach((c) => c.classList.remove('dragging', 'drag-over'));
+  });
 }
 
-function setupEvents() {
+function bindAllEvents() {
   window.addEventListener('resize', updateViewportScale);
+  window.addEventListener('orientationchange', () => setTimeout(updateViewportScale, 120));
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', updateViewportScale);
+  }
 
-  document.getElementById('submit-task-form').addEventListener('submit', confirmSubmitTask);
-  document.getElementById('reward-form').addEventListener('submit', saveRewardTier);
-  document.getElementById('create-task-form').addEventListener('submit', createTask);
-  document.getElementById('edit-task-form').addEventListener('submit', saveEditedTask);
-  document.getElementById('assign-role-form').addEventListener('submit', assignRole);
-  document.getElementById('adjust-xp-form').addEventListener('submit', adjustXp);
-  document.getElementById('user-perms-form').addEventListener('submit', saveUserPermissions);
+  document.querySelectorAll('.hud-nav .nav-pill').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
 
-  document.getElementById('new-task-duration').addEventListener('change', () => toggleCustomDuration('new'));
-  document.getElementById('edit-task-duration').addEventListener('change', () => toggleCustomDuration('edit'));
-  document.getElementById('perms-user-role').addEventListener('change', renderPermsMatrix);
+  document.querySelectorAll('[data-dev-role]').forEach((btn) => {
+    btn.addEventListener('click', () => devLogin(btn.dataset.devRole));
+  });
 
+  document.getElementById('btn-refresh-state')?.addEventListener('click', () => refreshState(true));
+  document.getElementById('btn-logout')?.addEventListener('click', () => {
+    sessionToken = null;
+    hasAutoScrolledTrack = false;
+    showGateScreen('Вы вышли из тестовой сессии.', false);
+  });
+  document.getElementById('btn-claim-all')?.addEventListener('click', claimAllRewards);
+
+  document.querySelectorAll('#task-filter-bar button').forEach((btn) => {
+    btn.addEventListener('click', () => filterTasks(btn.dataset.cat));
+  });
+
+  document.getElementById('new-task-duration')?.addEventListener('change', () => toggleCustomDuration('new'));
+  document.getElementById('edit-task-duration')?.addEventListener('change', () => toggleCustomDuration('edit'));
+
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+  });
+  document.querySelectorAll('.modal-backdrop').forEach((bd) => {
+    bd.addEventListener('click', (e) => {
+      if (e.target === bd) bd.classList.remove('open');
+    });
+  });
+
+  document.getElementById('form-create-task')?.addEventListener('submit', createTask);
+  document.getElementById('form-edit-task')?.addEventListener('submit', saveEditedTask);
+  document.getElementById('form-submit-task')?.addEventListener('submit', confirmSubmitTask);
+  document.getElementById('form-save-reward')?.addEventListener('submit', saveRewardTier);
+  document.getElementById('form-assign-role')?.addEventListener('submit', assignRole);
+  document.getElementById('form-adjust-xp')?.addEventListener('submit', adjustXp);
+
+  // Delegated clicks for all dynamic elements & icon picker
   document.addEventListener('click', (e) => {
-    const devBtn = e.target.closest('[data-dev-role]');
-    if (devBtn) {
-      devLogin(devBtn.dataset.devRole);
-      return;
-    }
-
-    const tabBtn = e.target.closest('.tab-btn[data-tab]');
-    if (tabBtn) {
-      switchTab(tabBtn.dataset.tab);
-      return;
-    }
-
-    const closeBtn = e.target.closest('[data-close-modal]');
-    if (closeBtn) {
-      closeModal(closeBtn.dataset.closeModal);
-      return;
-    }
-
-    const filterBtn = e.target.closest('[data-filter-cat]');
-    if (filterBtn) {
-      currentFilter = filterBtn.dataset.filterCat;
-      document.querySelectorAll('#task-filter-bar button').forEach((b) => {
-        const active = b.dataset.filterCat === currentFilter;
-        b.classList.toggle('btn-primary', active);
-        b.classList.toggle('btn-ghost', !active);
-      });
-      renderTasks();
-      updateCountdowns();
-      return;
-    }
-
-    const iconPickBtn = e.target.closest('[data-pick-icon]');
-    if (iconPickBtn) {
-      const path = iconPickBtn.dataset.pickIcon;
-      document.getElementById('reward-icon').value = path;
-      document.querySelectorAll('#reward-icon-picker .icon-pick-btn').forEach((b) => {
-        b.classList.toggle('selected', b.dataset.pickIcon === path);
-      });
-      return;
-    }
-
-    const permSegBtn = e.target.closest('[data-set-perm]');
-    if (permSegBtn) {
-      const key = permSegBtn.dataset.setPerm;
-      const val = permSegBtn.dataset.permVal;
-      editingUserPermsDraft[key] = val === 'allow' ? true : val === 'deny' ? false : null;
-      renderPermsMatrix();
+    const pickBtn = e.target.closest('[data-pick-icon]');
+    if (pickBtn) {
+      selectRewardIcon(pickBtn.dataset.pickIcon);
       return;
     }
 
@@ -1258,88 +1485,41 @@ function setupEvents() {
     if (!btn) return;
     const action = btn.dataset.action;
 
-    if (action === 'scroll-track-left') {
-      document.getElementById('bp-track-viewport')?.scrollBy({ left: -320, behavior: 'smooth' });
-    } else if (action === 'scroll-track-right') {
-      document.getElementById('bp-track-viewport')?.scrollBy({ left: 320, behavior: 'smooth' });
-    } else if (action === 'open-add-reward') {
-      openAddRewardModal(null);
-    } else if (action === 'insert-reward-before') {
-      openAddRewardModal(Number(btn.dataset.tier));
+    if (action === 'claim-reward') {
+      claimReward(Number(btn.dataset.tier));
+    } else if (action === 'add-reward') {
+      openAddRewardModal();
     } else if (action === 'edit-reward') {
       openEditRewardModal(Number(btn.dataset.tier));
     } else if (action === 'delete-reward') {
       deleteRewardTier(Number(btn.dataset.tier));
     } else if (action === 'swap-reward') {
       swapRewards(Number(btn.dataset.tierA), Number(btn.dataset.tierB));
-    } else if (action === 'claim-reward') {
-      claimReward(Number(btn.dataset.tier));
-    } else if (action === 'open-submit-task') {
+    } else if (action === 'open-submit') {
       openSubmitModal(Number(btn.dataset.taskId), btn.dataset.taskTitle || '');
     } else if (action === 'review-sub') {
-      reviewSub(Number(btn.dataset.subId), btn.dataset.reviewAction);
+      reviewSub(Number(btn.dataset.subId), btn.dataset.review);
     } else if (action === 'edit-task') {
       openEditTaskModal(Number(btn.dataset.taskId));
     } else if (action === 'toggle-task') {
       toggleTask(Number(btn.dataset.taskId));
     } else if (action === 'delete-task') {
       deleteTask(Number(btn.dataset.taskId), btn.dataset.taskTitle || '');
-    } else if (action === 'edit-user-perms') {
-      openUserPermsModal(btn.dataset.discordId);
     } else if (action === 'delete-user') {
       deleteUser(btn.dataset.discordId, btn.dataset.userName || '');
     }
   });
 
-  const grid = document.getElementById('rewards-grid');
-  grid.addEventListener('dragstart', (e) => {
-    const card = e.target.closest('[data-tier-card]');
-    if (!card) return;
-    draggedTier = Number(card.dataset.tierCard);
-    card.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move';
-  });
-  grid.addEventListener('dragover', (e) => {
-    const card = e.target.closest('[data-tier-card]');
-    if (!card) return;
-    e.preventDefault();
-    card.classList.add('drag-over');
-  });
-  grid.addEventListener('dragleave', (e) => {
-    const card = e.target.closest('[data-tier-card]');
-    if (card) card.classList.remove('drag-over');
-  });
-  grid.addEventListener('drop', (e) => {
-    const card = e.target.closest('[data-tier-card]');
-    if (!card) return;
-    e.preventDefault();
-    card.classList.remove('drag-over');
-    const targetTier = Number(card.dataset.tierCard);
-    if (draggedTier && draggedTier !== targetTier) {
-      const fromTier = draggedTier;
-      draggedTier = null;
-      swapRewards(fromTier, targetTier);
-    }
-  });
-  grid.addEventListener('dragend', () => {
-    draggedTier = null;
-    document.querySelectorAll('.tier-card').forEach((c) => c.classList.remove('dragging', 'drag-over'));
-  });
-
-  const trackViewport = document.getElementById('bp-track-viewport');
-  trackViewport.addEventListener('wheel', (e) => {
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      e.preventDefault();
-      trackViewport.scrollLeft += e.deltaY;
-    }
-  }, { passive: false });
-
   document.addEventListener('keydown', (e) => {
     if (currentTab !== 'bp') return;
     if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-    if (e.key === 'ArrowRight') trackViewport.scrollBy({ left: 260, behavior: 'smooth' });
-    if (e.key === 'ArrowLeft') trackViewport.scrollBy({ left: -260, behavior: 'smooth' });
+    const viewport = document.getElementById('bp-track-viewport');
+    if (!viewport) return;
+    if (e.key === 'ArrowRight') viewport.scrollBy({ left: 260, behavior: 'smooth' });
+    if (e.key === 'ArrowLeft') viewport.scrollBy({ left: -260, behavior: 'smooth' });
   });
+
+  setupBattlePassTrackScroll();
 }
 
 function initSakuraCanvas() {
@@ -1354,82 +1534,115 @@ function initSakuraCanvas() {
     h = canvas.height = window.innerHeight;
   });
 
-  const colors = ['#ff2e55', '#e6193c', '#ff5ca8', '#b80c2c', '#ff8fb8'];
+  const colors = ['#ff2e55', '#e6193c', '#ff5c7c', '#b80c2c', '#ff8fa3'];
   const makePetal = (randomY = true) => ({
     x: Math.random() * w,
-    y: randomY ? Math.random() * h : -14,
-    size: Math.random() * 5.5 + 4,
-    speedY: Math.random() * 0.85 + 0.35,
+    y: randomY ? Math.random() * h : -20,
+    size: Math.random() * 4.8 + 3.2,
+    speedY: Math.random() * 0.85 + 0.32,
     speedX: Math.random() * 0.55 - 0.15,
     angle: Math.random() * Math.PI * 2,
-    spin: (Math.random() - 0.5) * 0.03,
-    alpha: Math.random() * 0.45 + 0.25,
+    spin: (Math.random() - 0.5) * 0.032,
+    sway: Math.random() * 1.4,
+    alpha: Math.random() * 0.42 + 0.34,
     color: colors[Math.floor(Math.random() * colors.length)],
+    burst: false,
   });
 
-  const petals = Array.from({ length: 34 }, () => makePetal(true));
+  const petalCount = window.innerWidth < 768 ? 18 : 30;
+  const petals = Array.from({ length: petalCount }, () => makePetal(true));
 
-  function draw() {
-    ctx.clearRect(0, 0, w, h);
-    for (const p of petals) {
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.angle);
-      ctx.globalAlpha = p.alpha;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.moveTo(0, -p.size);
-      ctx.bezierCurveTo(p.size * 0.8, -p.size * 0.6, p.size * 0.7, p.size * 0.6, 0, p.size);
-      ctx.bezierCurveTo(-p.size * 0.7, p.size * 0.6, -p.size * 0.8, -p.size * 0.6, 0, -p.size);
-      ctx.fill();
-      ctx.restore();
-
-      p.y += p.speedY;
-      p.x += p.speedX + Math.sin(p.y * 0.012) * 0.28;
-      p.angle += p.spin;
-
-      if (p.y > h + 20 || p.x > w + 20 || p.x < -20) {
-        Object.assign(p, makePetal(false));
-      }
+  petalBurstCallback = () => {
+    for (let i = 0; i < 22; i++) {
+      const p = makePetal(false);
+      p.x = w * 0.5 + (Math.random() - 0.5) * 220;
+      p.y = h * 0.45 + (Math.random() - 0.5) * 80;
+      p.speedX = (Math.random() - 0.5) * 5;
+      p.speedY = Math.random() * -3.5 - 0.8;
+      p.alpha = 0.95;
+      p.burst = true;
+      petals.push(p);
     }
-    requestAnimationFrame(draw);
+  };
+
+  function drawPetal(p) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.angle);
+    ctx.globalAlpha = p.alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -p.size);
+    ctx.bezierCurveTo(p.size * 0.9, -p.size * 0.6, p.size * 0.85, p.size * 0.7, 0, p.size);
+    ctx.bezierCurveTo(-p.size * 0.85, p.size * 0.7, -p.size * 0.9, -p.size * 0.6, 0, -p.size);
+    ctx.fill();
+    ctx.restore();
   }
-  draw();
+
+  function frame() {
+    ctx.clearRect(0, 0, w, h);
+    for (let i = petals.length - 1; i >= 0; i--) {
+      const p = petals[i];
+      p.angle += p.spin;
+      if (p.burst) {
+        p.speedY += 0.09;
+        p.x += p.speedX;
+        p.y += p.speedY;
+        p.alpha -= 0.012;
+        if (p.alpha <= 0.02) {
+          petals.splice(i, 1);
+          continue;
+        }
+      } else {
+        p.x += p.speedX + Math.sin(p.angle) * 0.35 * p.sway;
+        p.y += p.speedY;
+        if (p.y > h + 20 || p.x > w + 25 || p.x < -25) {
+          Object.assign(p, makePetal(false));
+        }
+      }
+      drawPetal(p);
+    }
+    requestAnimationFrame(frame);
+  }
+  frame();
 }
 
 async function init() {
+  updateViewportScale();
+  bindAllEvents();
   initSakuraCanvas();
-  setupEvents();
   startCountdownLoop();
 
-  publicConfig = await api('/api/config').catch(() => ({
+  const cfg = await api('/api/config').catch(() => ({
     dev_mode: false,
     oauth_configured: false,
     discord_client_id: '',
-    prize_icons: [],
   }));
 
   if (isRunningInDiscord()) {
     try {
-      if (!publicConfig.discord_client_id) {
+      showGateScreen('Авторизация в Discord Activity...');
+      if (!cfg.discord_client_id) {
         throw new Error('DISCORD_CLIENT_ID не задан на сервере');
       }
-      await bootDiscordActivity(publicConfig.discord_client_id);
+      await bootDiscordActivity(cfg.discord_client_id);
       await refreshState();
       return;
     } catch (err) {
       console.error('Activity boot error:', err);
-      showLoginScreen(`Не удалось запустить Discord Activity: ${err.message}`);
+      showGateScreen(`Не удалось запустить Discord Activity: ${err.message}`, true);
       return;
     }
   }
 
-  const statusEl = document.getElementById('auth-status-text');
-  if (publicConfig.dev_mode) {
-    statusEl.textContent = 'Локальный режим разработки (вне Discord).';
+  if (cfg.dev_mode) {
     document.getElementById('dev-login-section').classList.remove('hidden');
+    showGateScreen('Локальный просмотр (вне Discord). Выбери роль для теста:', false);
   } else {
-    statusEl.textContent = 'Приложение работает как Discord Activity. Запустите его через кнопку активностей на сервере Hanami.';
+    showGateScreen(
+      'Это приложение работает строго как Discord Activity. Открой его через кнопку активностей в канале сервера Hanami.',
+      true
+    );
   }
 }
 

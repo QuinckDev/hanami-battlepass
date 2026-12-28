@@ -1,4 +1,3 @@
-import json
 import os
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -12,79 +11,10 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 SESSION_MAX_AGE = 60 * 60 * 24 * 14  # 14 days
 
-VALID_ROLES = ("administrator", "curator", "master", "moderator")
-
 ROLE_DISPLAY = {
     "administrator": "Administrator",
     "curator": "Curator",
-    "master": "Master",
     "moderator": "Moderator",
-}
-
-PERMISSIONS_META = [
-    {
-        "key": "review_submissions",
-        "label": "Проверка заданий",
-        "short": "Проверка",
-        "description": "Одобрять и отклонять отчёты модераторов",
-    },
-    {
-        "key": "manage_tasks",
-        "label": "Управление заданиями",
-        "short": "Задания",
-        "description": "Создавать, редактировать, скрывать и удалять задания",
-    },
-    {
-        "key": "manage_rewards",
-        "label": "Уровни Баттл-пасса",
-        "short": "Уровни",
-        "description": "Добавлять, вставлять перед уровнями, менять и удалять призы",
-    },
-    {
-        "key": "manage_users",
-        "label": "Пользователи и права",
-        "short": "Права/БД",
-        "description": "Назначать роли, индивидуальные права, менять Сакуру и удалять из базы",
-    },
-    {
-        "key": "view_audit",
-        "label": "Журнал аудита",
-        "short": "Аудит",
-        "description": "Просматривать журнал действий персонала",
-    },
-]
-
-VALID_PERMISSION_KEYS = {p["key"] for p in PERMISSIONS_META}
-
-ROLE_DEFAULT_PERMISSIONS = {
-    "administrator": {
-        "review_submissions": True,
-        "manage_tasks": True,
-        "manage_rewards": True,
-        "manage_users": True,
-        "view_audit": True,
-    },
-    "curator": {
-        "review_submissions": True,
-        "manage_tasks": True,
-        "manage_rewards": True,
-        "manage_users": False,
-        "view_audit": False,
-    },
-    "master": {
-        "review_submissions": True,
-        "manage_tasks": False,
-        "manage_rewards": False,
-        "manage_users": False,
-        "view_audit": False,
-    },
-    "moderator": {
-        "review_submissions": False,
-        "manage_tasks": False,
-        "manage_rewards": False,
-        "manage_users": False,
-        "view_audit": False,
-    },
 }
 
 
@@ -94,47 +24,7 @@ def normalize_role(role: str | None) -> str:
         return "administrator"
     if val in ("admin", "curator"):
         return "curator"
-    if val == "master":
-        return "master"
     return "moderator"
-
-
-def parse_custom_permissions(raw: str | dict | None) -> dict[str, bool]:
-    if isinstance(raw, dict):
-        data = raw
-    elif isinstance(raw, str) and raw.strip():
-        try:
-            parsed = json.loads(raw)
-            data = parsed if isinstance(parsed, dict) else {}
-        except Exception:
-            data = {}
-    else:
-        data = {}
-
-    clean: dict[str, bool] = {}
-    for k, v in data.items():
-        if k in VALID_PERMISSION_KEYS and isinstance(v, bool):
-            clean[k] = v
-    return clean
-
-
-def resolve_permissions(role: str | None, custom_raw: str | dict | None = None) -> dict[str, bool]:
-    norm = normalize_role(role)
-    base = dict(ROLE_DEFAULT_PERMISSIONS.get(norm, ROLE_DEFAULT_PERMISSIONS["moderator"]))
-    if norm == "administrator":
-        return {k: True for k in VALID_PERMISSION_KEYS}
-    overrides = parse_custom_permissions(custom_raw)
-    base.update(overrides)
-    return base
-
-
-def enrich_user_dict(row_dict: dict) -> dict:
-    user = dict(row_dict)
-    user["role"] = normalize_role(user.get("role"))
-    custom_map = parse_custom_permissions(user.get("custom_permissions"))
-    user["custom_permissions"] = custom_map
-    user["permissions"] = resolve_permissions(user["role"], custom_map)
-    return user
 
 
 def get_administrator_discord_id() -> str:
@@ -219,11 +109,8 @@ async def upsert_discord_user(
 
             await db.execute(
                 """
-                INSERT INTO users (
-                    discord_id, username, global_name, avatar_url, role,
-                    custom_permissions, xp, claimed_tiers, created_at, last_login
-                )
-                VALUES (?, ?, ?, ?, ?, '{}', 0, '[]', ?, ?)
+                INSERT INTO users (discord_id, username, global_name, avatar_url, role, xp, claimed_tiers, created_at, last_login)
+                VALUES (?, ?, ?, ?, ?, 0, '[]', ?, ?)
                 """,
                 (discord_id, username, global_name or username, avatar_url, role, now, now),
             )
@@ -233,7 +120,9 @@ async def upsert_discord_user(
         await db.commit()
         cur = await db.execute("SELECT * FROM users WHERE discord_id = ?", (discord_id,))
         row = await cur.fetchone()
-        return enrich_user_dict(dict(row))
+        user_dict = dict(row)
+        user_dict["role"] = normalize_role(user_dict.get("role"))
+        return user_dict
     finally:
         await db.close()
 
@@ -264,30 +153,11 @@ async def get_current_user(request: Request) -> dict:
         user = await cur.fetchone()
         if not user:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пользователь не найден")
-        return enrich_user_dict(dict(user))
+        user_dict = dict(user)
+        user_dict["role"] = normalize_role(user_dict.get("role"))
+        return user_dict
     finally:
         await db.close()
-
-
-def require_permission(perm_key: str):
-    meta = next((p for p in PERMISSIONS_META if p["key"] == perm_key), None)
-    perm_label = meta["label"] if meta else perm_key
-
-    async def _checker(user: dict = Depends(get_current_user)) -> dict:
-        if not user.get("permissions", {}).get(perm_key, False):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Недостаточно прав (требуется право: {perm_label})",
-            )
-        return user
-
-    return _checker
-
-
-require_reviewer = require_permission("review_submissions")
-require_task_manager = require_permission("manage_tasks")
-require_reward_manager = require_permission("manage_rewards")
-require_user_manager = require_permission("manage_users")
 
 
 async def require_curator(user: dict = Depends(get_current_user)) -> dict:
@@ -362,7 +232,7 @@ async def exchange_activity_token(payload: ActivityTokenRequest):
     await send_discord_webhook(
         "Вход в Hanami Activity",
         f"**{user['global_name']}** (`{user['username']}`, ID: `{discord_id}`) открыл Баттл-пасс с ролью **{role_label}**.",
-        color=0xFF5CA8 if user["role"] == "master" else 0xE6193C,
+        color=0xE6193C,
     )
 
     return {
@@ -385,7 +255,6 @@ async def dev_login(payload: DevLoginRequest):
     presets = {
         "administrator": ("100000000000000001", "hanami_admin", "Hanami_Administrator", "administrator"),
         "curator": ("100000000000000002", "aoi_curator", "Aoi_Curator", "curator"),
-        "master": ("100000000000000004", "yui_master", "Yui_Master", "master"),
         "moderator": ("100000000000000003", "ren_mod", "Ren_Moderator", "moderator"),
     }
     if norm not in presets:
