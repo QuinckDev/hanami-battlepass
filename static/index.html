@@ -2,557 +2,524 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#07060a" />
-  <title>MODERATION • HANAMI | Battle Pass Activity</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3.1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hanami Moderation • Battle Pass</title>
+  <link rel="stylesheet" href="/static/styles.css?v=4.0" />
 </head>
 <body>
-  <!-- Atmospheric Hanami Background (always fills real screen 100%) -->
-  <div class="bg-matrix" aria-hidden="true"></div>
-  <img src="/static/assets/sakura-branch.svg" class="bg-sakura bg-sakura-left" alt="" aria-hidden="true" />
-  <img src="/static/assets/sakura-branch.svg" class="bg-sakura bg-sakura-right" alt="" aria-hidden="true" />
   <canvas id="sakura-canvas" aria-hidden="true"></canvas>
+  <div class="bg-grid-overlay" aria-hidden="true"></div>
+  <div class="bg-sakura-glow bg-glow-tl" aria-hidden="true"></div>
+  <div class="bg-sakura-glow bg-glow-br" aria-hidden="true"></div>
 
-  <!-- AUTO-SCALING STAGE WRAPPER (scales proportionally in non-fullscreen & Discord PiP; native touch layout on portrait phones) -->
-  <div id="stage-scaler" class="stage-scaler">
+  <div id="toast-container" class="toast-container"></div>
 
-    <!-- SPLASH / LOADING / DEV GATE -->
-    <div id="login-screen" class="gate-screen">
-      <div class="gate-card">
-        <div class="gate-emblem">
-          <img src="/static/assets/icons/sakura.png" class="gate-emblem-img" alt="Hanami" />
-        </div>
-        <div class="gate-brand">
-          <span class="brand-white">MODERATION</span>
-          <span class="brand-crimson">HANAMI</span>
-        </div>
-        <div class="gate-subtitle">STAFF BATTLE PASS • DISCORD ACTIVITY</div>
-        <p id="gate-status-text" class="gate-desc">
-          Подключаемся к Discord Activity...
-        </p>
+  <!-- LOGIN / BOOT SCREEN -->
+  <section id="login-screen" class="screen-center">
+    <div class="glass-panel login-card">
+      <div class="brand-emblem">
+        <img src="/static/icons/ui/sakura_currency.svg" alt="Hanami" class="brand-emblem-img" />
+      </div>
+      <div class="brand-kicker">DISCORD ACTIVITY • MODERATION</div>
+      <h1 class="brand-title">HANAMI <span class="accent-text">BATTLE PASS</span></h1>
+      <p id="auth-status-text" class="muted login-sub">Подключаемся к Discord Activity...</p>
+      <div id="auth-error-banner" class="alert-banner hidden"></div>
 
-        <div id="auth-error-banner" class="gate-error hidden"></div>
-
-        <div id="dev-login-section" class="dev-box hidden">
-          <div class="dev-box-label">Режим локальной разработки (DEV_MODE=true)</div>
-          <div class="dev-grid">
-            <button type="button" class="btn btn-ghost btn-sm" data-dev-role="administrator">
-              <img src="/static/assets/icons/crown.png" class="ico ico-sm" alt="" />
-              <span>Admin</span>
-            </button>
-            <button type="button" class="btn btn-ghost btn-sm" data-dev-role="curator">
-              <img src="/static/assets/icons/shield.png" class="ico ico-sm" alt="" />
-              <span>Curator</span>
-            </button>
-            <button type="button" class="btn btn-ghost btn-sm" data-dev-role="moderator">
-              <img src="/static/assets/icons/sakura.png" class="ico ico-sm" alt="" />
-              <span>Mod</span>
-            </button>
-          </div>
+      <div id="dev-login-section" class="dev-login-box hidden">
+        <div class="dev-login-title">Локальный режим (DEV_MODE) — выберите тестовую роль</div>
+        <div class="dev-role-grid">
+          <button type="button" class="btn btn-role-admin" data-dev-role="administrator">
+            <img src="/static/icons/ui/role_administrator.svg" class="btn-ico" alt="" />
+            Administrator
+          </button>
+          <button type="button" class="btn btn-role-curator" data-dev-role="curator">
+            <img src="/static/icons/ui/role_curator.svg" class="btn-ico" alt="" />
+            Curator
+          </button>
+          <button type="button" class="btn btn-role-master" data-dev-role="master">
+            <img src="/static/icons/ui/role_master.svg" class="btn-ico" alt="" />
+            Master
+          </button>
+          <button type="button" class="btn btn-role-mod" data-dev-role="moderator">
+            <img src="/static/icons/ui/role_moderator.svg" class="btn-ico" alt="" />
+            Moderator
+          </button>
         </div>
       </div>
     </div>
+  </section>
 
-    <!-- MAIN GAMING ACTIVITY SHELL -->
-    <div id="main-app" class="activity-shell hidden">
-      <!-- TOP HUD HEADER -->
-      <header class="hud-header">
-        <div class="hud-profile-card">
-          <div class="hud-avatar-wrap">
-            <img id="hdr-avatar" class="hud-avatar" src="" alt="avatar" />
-            <span id="hdr-level-chip" class="hud-lvl-chip">0</span>
+  <!-- MAIN GAMING CLIENT -->
+  <div id="app-viewport-shell" class="viewport-shell hidden">
+    <div id="main-app" class="app-frame">
+      <!-- TOP HUD -->
+      <header class="hud-header glass-panel">
+        <div class="hud-profile">
+          <div class="avatar-ring">
+            <img id="hdr-avatar" class="avatar-lg" src="/static/icons/ui/role_moderator.svg" alt="Avatar" />
           </div>
-          <div class="hud-profile-info">
+          <div class="hud-profile-meta">
             <div class="hud-name-row">
-              <strong id="hdr-name" class="hud-username">Moderator</strong>
+              <strong id="hdr-name" class="hud-username">—</strong>
               <span id="hdr-role" class="role-badge role-moderator">Moderator</span>
             </div>
             <div class="hud-sub-row">
-              <span class="hud-tag-mini">#Hanami Staff</span>
-              <span id="hdr-id" class="hud-id-text">ID: 000000</span>
+              <span id="hdr-id" class="muted mono-id">ID: —</span>
+              <span id="hdr-online-pill" class="online-pill hidden">В активности: <strong id="hdr-online-count">1</strong></span>
             </div>
           </div>
         </div>
 
-        <!-- Desktop / Landscape Nav (moves to bottom dock on mobile portrait) -->
-        <nav class="hud-nav" aria-label="Разделы Баттл-пасса">
-          <button type="button" class="nav-pill active" data-tab="bp">
-            <img src="/static/assets/icons/battlepass.png" class="ico ico-nav" alt="" />
-            <span class="nav-text">Баттл-пасс</span>
-          </button>
-          <button type="button" class="nav-pill" data-tab="tasks">
-            <img src="/static/assets/icons/bell.png" class="ico ico-nav" alt="" />
-            <span class="nav-text">Задания</span>
-          </button>
-          <button type="button" class="nav-pill" data-tab="top">
-            <img src="/static/assets/icons/trophy.png" class="ico ico-nav" alt="" />
-            <span class="nav-text">Топ</span>
-          </button>
-          <button type="button" id="tab-btn-admin" class="nav-pill hidden" data-tab="admin">
-            <img src="/static/assets/icons/shield.png" class="ico ico-nav" alt="" />
-            <span class="nav-text">Проверка</span>
+        <nav class="hud-nav" aria-label="Навигация">
+          <button type="button" class="tab-btn active" data-tab="bp">Баттл-пасс</button>
+          <button type="button" class="tab-btn" data-tab="tasks">Задания</button>
+          <button type="button" id="tab-btn-admin" class="tab-btn hidden" data-tab="admin">
+            Проверка
             <span id="pending-counter" class="counter-pill hidden">0</span>
           </button>
-          <button type="button" id="tab-btn-owner" class="nav-pill hidden" data-tab="owner">
-            <img src="/static/assets/icons/crown.png" class="ico ico-nav" alt="" />
-            <span class="nav-text">Админ</span>
-          </button>
+          <button type="button" id="tab-btn-owner" class="tab-btn hidden" data-tab="owner">Админ</button>
         </nav>
 
-        <!-- Right HUD -->
-        <div class="hud-right">
-          <div id="live-participants-box" class="participants-stack hidden" title="Сейчас в Activity"></div>
-
-          <div class="hud-currency-card">
-            <img src="/static/assets/icons/sakura.png" class="ico ico-currency" alt="Сакура" />
-            <div class="currency-value" id="bp-xp">0</div>
-            <div class="currency-meta">
-              <span class="currency-label">Валюта</span>
-              <span class="currency-name">Сакура</span>
+        <div class="hud-wallet">
+          <div class="currency-pill">
+            <img src="/static/icons/ui/sakura_currency.svg" class="currency-ico" alt="Сакура" />
+            <div>
+              <div class="currency-val" id="bp-xp">0</div>
+              <div class="currency-label">Сакура</div>
             </div>
           </div>
-
-          <button type="button" id="btn-refresh-state" class="icon-btn" title="Обновить данные" aria-label="Обновить">
-            <svg viewBox="0 0 24 24" class="svg-ico" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          </button>
-          <button type="button" id="btn-logout" class="icon-btn hidden" title="Выйти (Dev)" aria-label="Выйти">
-            <svg viewBox="0 0 24 24" class="svg-ico" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-          </button>
+          <div class="level-pill">
+            <div class="level-val">УР. <span id="bp-level">0</span></div>
+            <div class="level-sub" id="bp-total-levels">из 0</div>
+          </div>
         </div>
       </header>
 
-      <!-- MAIN CONTENT VIEWPORT -->
-      <main class="activity-viewport">
-        <!-- TAB 1: HORIZONTAL BATTLE PASS -->
-        <section id="tab-bp" class="tab-view bp-view">
-          <div class="season-bar">
-            <div class="season-left">
-              <div class="season-tags">
-                <span class="banner-pill">
-                  <img src="/static/assets/icons/double-sakura.png" class="ico ico-xs" alt="" />
-                  <span>#Сезон Красной Сакуры</span>
-                </span>
-                <span class="banner-pill pill-crimson">
-                  <img src="/static/assets/icons/level-up.png" class="ico ico-xs" alt="" />
-                  <span id="bp-rank-pill">#Уровень 0 из 0</span>
-                </span>
+      <!-- MAIN SCROLLABLE WORKSPACE -->
+      <main class="workspace-scroll">
+        <!-- TAB 1: BATTLE PASS -->
+        <section id="tab-bp" class="tab-panel">
+          <div class="glass-panel progress-banner">
+            <div class="progress-banner-top">
+              <div>
+                <div class="section-kicker">СЕЗОН HANAMI</div>
+                <div id="bp-stage-text" class="progress-heading">Загрузка прогресса...</div>
               </div>
-              <div class="season-progress-row">
-                <div class="season-track-mini">
-                  <div id="bp-progress-fill" class="season-fill-mini" style="width:0%"></div>
-                </div>
-                <span id="bp-stage-text" class="season-stage-label">0 / 100</span>
-                <span id="bp-next-text" class="season-next-label">До след. уровня: 100</span>
-              </div>
+              <div id="bp-next-text" class="progress-next-badge"></div>
             </div>
-
-            <div class="season-actions">
-              <button type="button" id="btn-claim-all" class="btn btn-crimson btn-pulse hidden">
-                <img src="/static/assets/icons/chest.png" class="ico ico-sm" alt="" />
-                <span>Забрать всё (<span id="claim-all-count">0</span>)</span>
-              </button>
-              <button type="button" id="btn-jump-current" class="btn btn-ghost btn-sm">
-                <img src="/static/assets/icons/target.png" class="ico ico-xs" alt="" />
-                <span>К текущему</span>
-              </button>
-              <div class="track-arrows">
-                <button type="button" id="btn-scroll-left" class="arrow-btn" title="Прокрутить влево" aria-label="Влево">
-                  <svg viewBox="0 0 24 24" class="svg-ico" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-                </button>
-                <button type="button" id="btn-scroll-right" class="arrow-btn" title="Прокрутить вправо" aria-label="Вправо">
-                  <svg viewBox="0 0 24 24" class="svg-ico" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-                </button>
-              </div>
+            <div class="progress-bar-track">
+              <div id="bp-progress-fill" class="progress-bar-fill" style="width:0%"></div>
+            </div>
+            <div id="rewards-admin-hint" class="admin-hint-strip hidden">
+              <span>Режим редактора уровней: нажми <strong>+</strong> перед любым уровнем для вставки, перетаскивай карточки или используй кнопки управления.</span>
+              <button type="button" class="btn btn-sakura btn-xs" data-action="open-add-reward">+ Добавить в конец</button>
             </div>
           </div>
 
-          <div id="rewards-admin-hint" class="admin-hint-strip hidden">
-            <img src="/static/assets/icons/shield.png" class="ico ico-xs" alt="" />
-            <span>Режим редактора: редактируй уровни, меняй их местами стрелками или перетаскиванием, добавляй новые кнопкой <strong>+</strong> в конце ленты.</span>
+          <div class="track-section">
+            <div class="track-header">
+              <h2 class="section-title">Дорога наград</h2>
+              <div class="track-nav-controls">
+                <button type="button" class="btn btn-ghost btn-sm" data-action="scroll-track-left" title="Прокрутить влево">Назад</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="scroll-track-right" title="Прокрутить вправо">Вперёд</button>
+              </div>
+            </div>
+            <div id="bp-track-viewport" class="bp-track-viewport">
+              <div id="rewards-grid" class="rewards-track"></div>
+            </div>
           </div>
 
-          <div class="bp-stage-wrap">
-            <div id="bp-track-viewport" class="bp-track-viewport" tabindex="0">
-              <div id="bp-track-road" class="bp-track-road"></div>
+          <div class="glass-panel leaderboard-panel">
+            <div class="panel-head-row">
+              <div>
+                <h2 class="section-title">Топ модераторов сезона</h2>
+                <div class="muted panel-subtitle">В рейтинге участвуют только модераторы (Administrator, Curator и Master скрыты)</div>
+              </div>
             </div>
-            <div class="bp-scroll-hint">
-              <span>Свайпай вбок, крути колесо мыши или тяни ленту для просмотра всех наград</span>
-            </div>
+            <div id="leaderboard-list" class="stack-list"></div>
           </div>
         </section>
 
-        <!-- TAB 2: TASKS & MY SUBMISSIONS -->
-        <section id="tab-tasks" class="tab-view scroll-view hidden">
-          <div class="panel">
-            <div class="panel-header-row">
-              <div class="section-title">
-                <img src="/static/assets/icons/bell.png" class="ico ico-md" alt="" />
-                <span>Задания модерации</span>
-              </div>
+        <!-- TAB 2: TASKS -->
+        <section id="tab-tasks" class="tab-panel hidden">
+          <div class="glass-panel">
+            <div class="panel-head-row">
+              <h2 class="section-title">Доступные задания</h2>
               <div id="task-filter-bar" class="filter-bar">
-                <button type="button" class="btn btn-crimson btn-sm" data-cat="all">Все</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-cat="daily">
-                  <img src="/static/assets/icons/boost.png" class="ico ico-xs" alt="" />
-                  <span>Ежедневные</span>
-                </button>
-                <button type="button" class="btn btn-ghost btn-sm" data-cat="limited">
-                  <img src="/static/assets/icons/timer.png" class="ico ico-xs" alt="" />
-                  <span>Срочные</span>
-                </button>
-                <button type="button" class="btn btn-ghost btn-sm" data-cat="reports">Репорты</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-cat="calls">Вызовы</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-cat="voice">Войсы</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-cat="chat">Чат</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-cat="special">Особые</button>
+                <button type="button" class="btn btn-primary btn-xs" data-filter-cat="all">Все</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-filter-cat="daily">Ежедневные</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-filter-cat="limited">Срочные</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-filter-cat="reports">Репорты</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-filter-cat="calls">Вызовы</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-filter-cat="voice">Войсы</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-filter-cat="chat">Чат</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-filter-cat="special">Особые</button>
               </div>
             </div>
             <div id="tasks-grid" class="tasks-grid"></div>
           </div>
 
-          <div class="panel">
-            <div class="section-title">
-              <img src="/static/assets/icons/xp-star.png" class="ico ico-md" alt="" />
-              <span>История твоих отчётов</span>
-            </div>
-            <div id="my-submissions-list"></div>
+          <div class="glass-panel">
+            <h2 class="section-title">Мои отправленные отчёты</h2>
+            <div id="my-submissions-list" class="stack-list"></div>
           </div>
         </section>
 
-        <!-- TAB 3: LEADERBOARD -->
-        <section id="tab-top" class="tab-view scroll-view hidden">
-          <div id="top-spotlight-container" class="spotlight-wrap"></div>
-
-          <div class="panel">
-            <div class="section-title">
-              <img src="/static/assets/icons/trophy.png" class="ico ico-md" alt="" />
-              <span>Рейтинг модераторов сезона</span>
-            </div>
-            <div id="leaderboard-list"></div>
-          </div>
-        </section>
-
-        <!-- TAB 4: CURATOR & ADMINISTRATOR PANEL -->
-        <section id="tab-admin" class="tab-view scroll-view hidden">
-          <div class="split-grid">
-            <div class="panel">
-              <div class="section-title">
-                <img src="/static/assets/icons/shield.png" class="ico ico-md" alt="" />
-                <span>Очередь проверки отчётов</span>
+        <!-- TAB 3: REVIEW & TASKS MANAGEMENT -->
+        <section id="tab-admin" class="tab-panel hidden">
+          <div id="review-queue-panel" class="glass-panel hidden">
+            <div class="panel-head-row">
+              <div>
+                <h2 class="section-title">Очередь проверки отчётов</h2>
+                <div class="muted panel-subtitle">Доступно ролям Master, Curator, Administrator и пользователям с правом проверки</div>
               </div>
-              <div id="admin-queue-list"></div>
             </div>
+            <div id="admin-queue-list" class="stack-list"></div>
+          </div>
 
-            <div>
-              <div class="panel">
-                <div class="section-title">
-                  <img src="/static/assets/icons/level-up.png" class="ico ico-md" alt="" />
-                  <span>Добавить новое задание</span>
+          <div id="tasks-manage-section" class="two-col-grid hidden">
+            <div class="glass-panel">
+              <h2 class="section-title">Создать новое задание</h2>
+              <form id="create-task-form" class="form-stack">
+                <div class="form-group">
+                  <label for="new-task-title">Название</label>
+                  <input id="new-task-title" type="text" required maxlength="140" placeholder="Например: Закрыть 10 репортов" />
                 </div>
-                <form id="form-create-task">
+                <div class="form-group">
+                  <label for="new-task-desc">Описание</label>
+                  <textarea id="new-task-desc" rows="2" required maxlength="600" placeholder="Условия выполнения и что приложить в пруф"></textarea>
+                </div>
+                <div class="form-row-2">
                   <div class="form-group">
-                    <label>Название задания</label>
-                    <input id="new-task-title" type="text" placeholder="Например: Ежедневный разбор 5 репортов" required />
-                  </div>
-                  <div class="form-group">
-                    <label>Описание и критерии принятия</label>
-                    <textarea id="new-task-desc" rows="3" placeholder="Опишите, что нужно приложить в отчёт..." required></textarea>
-                  </div>
-                  <div class="form-row-2">
-                    <div class="form-group">
-                      <label>Категория</label>
-                      <select id="new-task-cat">
-                        <option value="reports">Репорты</option>
-                        <option value="calls">Вызовы</option>
-                        <option value="voice">Войсы</option>
-                        <option value="chat">Чат</option>
-                        <option value="special">Особые</option>
-                      </select>
-                    </div>
-                    <div class="form-group">
-                      <label>Награда (Сакура)</label>
-                      <input id="new-task-reward" type="number" min="5" max="2000" value="60" required />
-                    </div>
-                  </div>
-                  <div class="form-row-2">
-                    <div class="form-group">
-                      <label>Режим задания</label>
-                      <select id="new-task-mode">
-                        <option value="repeatable">Многоразовое (обычное)</option>
-                        <option value="daily">Ежедневное (сброс в 00:00 МСК)</option>
-                        <option value="once">Разовое (1 раз за сезон)</option>
-                      </select>
-                    </div>
-                    <div class="form-group">
-                      <label>Лимит мест (0 = безлимит)</label>
-                      <input id="new-task-slots" type="number" min="0" max="500" value="0" required />
-                    </div>
-                  </div>
-                  <div class="form-group">
-                    <label>Ограничение по времени</label>
-                    <select id="new-task-duration">
-                      <option value="none">Без ограничения по времени</option>
-                      <option value="2h">На 2 часа</option>
-                      <option value="4h">На 4 часа</option>
-                      <option value="8h">На 8 часов</option>
-                      <option value="12h">На 12 часов</option>
-                      <option value="24h">На 24 часа</option>
-                      <option value="end_of_day">До конца дня (00:00 МСК)</option>
-                      <option value="custom">Точная дата и время (МСК)</option>
+                    <label for="new-task-cat">Категория</label>
+                    <select id="new-task-cat">
+                      <option value="reports">Репорты</option>
+                      <option value="calls">Вызовы</option>
+                      <option value="voice">Войсы</option>
+                      <option value="chat">Чат</option>
+                      <option value="special">Особые</option>
                     </select>
                   </div>
-                  <div id="new-task-custom-exp-wrap" class="form-group hidden">
-                    <label>Дата и время окончания (по МСК)</label>
-                    <input id="new-task-custom-exp" type="datetime-local" />
+                  <div class="form-group">
+                    <label for="new-task-reward">Награда (Сакура)</label>
+                    <input id="new-task-reward" type="number" min="1" max="50000" required value="50" />
                   </div>
-                  <button type="submit" class="btn btn-crimson" style="width:100%;">Опубликовать задание</button>
-                </form>
-              </div>
-
-              <div class="panel">
-                <div class="section-title">
-                  <img src="/static/assets/icons/gamepad.png" class="ico ico-md" alt="" />
-                  <span>Управление заданиями</span>
                 </div>
-                <div id="admin-tasks-manage"></div>
-              </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="new-task-mode">Режим</label>
+                    <select id="new-task-mode">
+                      <option value="repeatable">Многоразовое</option>
+                      <option value="daily">Ежедневное (сброс 00:00 МСК)</option>
+                      <option value="once">Разовое</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="new-task-slots">Лимит мест (0 = без лимита)</label>
+                    <input id="new-task-slots" type="number" min="0" max="10000" value="0" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="new-task-duration">Таймер действия</label>
+                  <select id="new-task-duration">
+                    <option value="none">Бессрочно</option>
+                    <option value="3h">3 часа</option>
+                    <option value="6h">6 часов</option>
+                    <option value="12h">12 часов</option>
+                    <option value="24h">24 часа</option>
+                    <option value="48h">48 часов</option>
+                    <option value="7d">7 дней</option>
+                    <option value="custom">Точная дата (МСК)</option>
+                  </select>
+                </div>
+                <div id="new-task-custom-exp-wrap" class="form-group hidden">
+                  <label for="new-task-custom-exp">Дата и время окончания (МСК)</label>
+                  <input id="new-task-custom-exp" type="datetime-local" />
+                </div>
+                <button type="submit" class="btn btn-sakura">Добавить задание</button>
+              </form>
+            </div>
+
+            <div class="glass-panel">
+              <h2 class="section-title">Управление заданиями</h2>
+              <div id="admin-tasks-manage" class="stack-list"></div>
             </div>
           </div>
         </section>
 
-        <!-- TAB 5: ADMINISTRATOR PANEL -->
-        <section id="tab-owner" class="tab-view scroll-view hidden">
-          <div class="split-grid">
-            <div>
-              <div class="panel">
-                <div class="section-title">
-                  <img src="/static/assets/icons/crown.png" class="ico ico-md" alt="" />
-                  <span>Выдать или снять права Curator</span>
+        <!-- TAB 4: ADMINISTRATOR -->
+        <section id="tab-owner" class="tab-panel hidden">
+          <div id="owner-manage-users-grid" class="two-col-grid hidden">
+            <div class="glass-panel">
+              <h2 class="section-title">Добавить / назначить роль по Discord ID</h2>
+              <form id="assign-role-form" class="form-stack">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="role-discord-id">Discord ID</label>
+                    <input id="role-discord-id" type="text" required placeholder="Например: 345678901234567890" />
+                  </div>
+                  <div class="form-group">
+                    <label for="role-display-name">Имя (необязательно)</label>
+                    <input id="role-display-name" type="text" placeholder="Ник пользователя" />
+                  </div>
                 </div>
-                <p class="muted" style="margin-bottom:14px;">
-                  Укажи числовой <strong>Discord ID</strong>. Система выдаст права Curator сразу, даже если человек ещё не заходил в Activity.
-                </p>
-                <form id="form-assign-role">
-                  <div class="form-group">
-                    <label>Discord ID пользователя (только цифры)</label>
-                    <input id="role-discord-id" type="text" pattern="[0-9]+" inputmode="numeric" placeholder="Например: 482910482910482912" required />
-                  </div>
-                  <div class="form-group">
-                    <label>Никнейм для отображения (если ещё не входил)</label>
-                    <input id="role-display-name" type="text" placeholder="Например: Curator_Kira" />
-                  </div>
-                  <div class="form-group">
-                    <label>Роль в системе</label>
-                    <select id="role-select">
-                      <option value="curator">Curator (проверка отчётов + настройка наград и заданий)</option>
-                      <option value="moderator">Moderator (выполнение заданий)</option>
-                    </select>
-                  </div>
-                  <button type="submit" class="btn btn-crimson" style="width:100%;">Сохранить права</button>
-                </form>
-              </div>
-
-              <div class="panel">
-                <div class="section-title">
-                  <img src="/static/assets/icons/coin.png" class="ico ico-md" alt="" />
-                  <span>Начислить / списать Сакуру</span>
+                <div class="form-group">
+                  <label for="role-select">Роль</label>
+                  <select id="role-select">
+                    <option value="moderator">Moderator (участвует в топе)</option>
+                    <option value="master">Master — Розовый (проверка заданий, скрыт из топа)</option>
+                    <option value="curator">Curator (проверка, задания, уровни, скрыт из топа)</option>
+                    <option value="administrator">Administrator (полный доступ, скрыт из топа)</option>
+                  </select>
                 </div>
-                <form id="form-adjust-xp">
-                  <div class="form-group">
-                    <label>Discord ID модератора</label>
-                    <input id="xp-discord-id" type="text" pattern="[0-9]+" inputmode="numeric" placeholder="Числовой Discord ID" required />
-                  </div>
-                  <div class="form-row-2">
-                    <div class="form-group">
-                      <label>Количество (+/-)</label>
-                      <input id="xp-delta" type="number" value="50" required />
-                    </div>
-                    <div class="form-group">
-                      <label>Причина</label>
-                      <input id="xp-reason" type="text" placeholder="Премия за активность" required />
-                    </div>
-                  </div>
-                  <button type="submit" class="btn btn-ghost" style="width:100%;">Применить баланс</button>
-                </form>
-              </div>
+                <div class="form-group">
+                  <label>Дополнительные права (опционально)</label>
+                  <div id="assign-role-perms-box" class="perm-quick-grid"></div>
+                </div>
+                <button type="submit" class="btn btn-sakura">Сохранить роль и права</button>
+              </form>
             </div>
 
-            <div>
-              <div class="panel">
-                <div class="section-title">
-                  <img src="/static/assets/icons/vip.png" class="ico ico-md" alt="" />
-                  <span>Список персонала в базе</span>
+            <div class="glass-panel">
+              <h2 class="section-title">Начислить / списать Сакуру</h2>
+              <form id="adjust-xp-form" class="form-stack">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="xp-discord-id">Discord ID</label>
+                    <input id="xp-discord-id" type="text" required placeholder="ID пользователя" />
+                  </div>
+                  <div class="form-group">
+                    <label for="xp-delta">Изменение (+ или -)</label>
+                    <input id="xp-delta" type="number" required placeholder="Например: 150 или -50" />
+                  </div>
                 </div>
-                <div id="owner-users-list"></div>
-              </div>
+                <div class="form-group">
+                  <label for="xp-reason">Причина</label>
+                  <input id="xp-reason" type="text" maxlength="300" placeholder="Бонус за ивент / корректировка" />
+                </div>
+                <button type="submit" class="btn btn-primary">Обновить баланс Сакуры</button>
+              </form>
+            </div>
+          </div>
 
-              <div class="panel">
-                <div class="section-title">
-                  <img src="/static/assets/icons/timer.png" class="ico ico-md" alt="" />
-                  <span>Журнал действий (Audit Log)</span>
-                </div>
-                <div id="owner-audit-list" class="audit-scroll"></div>
+          <div id="owner-users-panel" class="glass-panel hidden">
+            <div class="panel-head-row">
+              <div>
+                <h2 class="section-title">Пользователи и права доступа</h2>
+                <div class="muted panel-subtitle">Нажми «Права» у любого пользователя, чтобы сменить его роль или добавить/снять индивидуальные права</div>
               </div>
             </div>
+            <div id="owner-users-list" class="stack-list"></div>
+          </div>
+
+          <div id="owner-audit-panel" class="glass-panel hidden">
+            <h2 class="section-title">Журнал аудита</h2>
+            <div id="owner-audit-list" class="stack-list audit-scroll"></div>
           </div>
         </section>
       </main>
 
-      <!-- SIGNATURE BANNER FOOTER BAR -->
+      <!-- SIGNATURE FOOTER STRIP -->
       <footer class="hanami-footer">
-        <div class="footer-beam beam-left"></div>
-        <div class="footer-brand">
-          <span class="footer-mod">MODERATION</span>
-          <img src="/static/assets/icons/sakura.png" class="ico ico-footer" alt="Hanami" />
-          <span class="footer-hanami">HANAMI</span>
-        </div>
-        <div class="footer-beam beam-right"></div>
+        <span class="footer-beam left"></span>
+        <span class="footer-label">MODERATION</span>
+        <img src="/static/icons/ui/sakura_currency.svg" class="footer-ico" alt="" />
+        <span class="footer-label accent-text">HANAMI</span>
+        <span class="footer-beam right"></span>
       </footer>
     </div>
-
-    <!-- SUBMIT PROOF MODAL -->
-    <div id="submit-modal" class="modal-backdrop">
-      <div class="modal-box">
-        <div class="section-title" style="margin-bottom:6px;">
-          <img src="/static/assets/icons/bell.png" class="ico ico-md" alt="" />
-          <span>Отправка отчёта</span>
-        </div>
-        <div id="modal-task-title" class="muted" style="margin-bottom:14px;">Задание</div>
-        <form id="form-submit-task">
-          <input type="hidden" id="modal-task-id" />
-          <div class="form-group">
-            <label>Доказательства (ссылка на скриншоты, номер репорта/вызова, ссылка на сообщение Discord)</label>
-            <input id="modal-proof" type="text" placeholder="https://imgur.com/... или Репорт #1428" required />
-          </div>
-          <div class="form-group">
-            <label>Комментарий для проверяющего (необязательно)</label>
-            <textarea id="modal-comment" rows="2" placeholder="Дополнительные пояснения..."></textarea>
-          </div>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" data-close-modal="submit-modal">Отмена</button>
-            <button type="submit" class="btn btn-crimson">Отправить на проверку</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- EDIT TASK MODAL -->
-    <div id="edit-task-modal" class="modal-backdrop">
-      <div class="modal-box">
-        <div class="section-title" style="margin-bottom:14px;">
-          <img src="/static/assets/icons/gamepad.png" class="ico ico-md" alt="" />
-          <span>Редактировать задание</span>
-        </div>
-        <form id="form-edit-task">
-          <input type="hidden" id="edit-task-id" />
-          <div class="form-group">
-            <label>Название задания</label>
-            <input id="edit-task-title" type="text" required />
-          </div>
-          <div class="form-group">
-            <label>Описание и критерии принятия</label>
-            <textarea id="edit-task-desc" rows="3" required></textarea>
-          </div>
-          <div class="form-row-2">
-            <div class="form-group">
-              <label>Категория</label>
-              <select id="edit-task-cat">
-                <option value="reports">Репорты</option>
-                <option value="calls">Вызовы</option>
-                <option value="voice">Войсы</option>
-                <option value="chat">Чат</option>
-                <option value="special">Особые</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Награда (Сакура)</label>
-              <input id="edit-task-reward" type="number" min="5" max="2000" required />
-            </div>
-          </div>
-          <div class="form-row-2">
-            <div class="form-group">
-              <label>Режим задания</label>
-              <select id="edit-task-mode">
-                <option value="repeatable">Многоразовое (обычное)</option>
-                <option value="daily">Ежедневное (сброс в 00:00 МСК)</option>
-                <option value="once">Разовое (1 раз за сезон)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Лимит мест (0 = безлимит)</label>
-              <input id="edit-task-slots" type="number" min="0" max="500" required />
-            </div>
-          </div>
-          <div class="form-group">
-            <label>Таймер окончания</label>
-            <select id="edit-task-duration">
-              <option value="keep">Оставить текущий срок</option>
-              <option value="none">Убрать ограничение</option>
-              <option value="2h">На 2 часа</option>
-              <option value="4h">На 4 часа</option>
-              <option value="8h">На 8 часов</option>
-              <option value="12h">На 12 часов</option>
-              <option value="24h">На 24 часа</option>
-              <option value="end_of_day">До конца дня (00:00 МСК)</option>
-              <option value="custom">Точная дата и время (МСК)</option>
-            </select>
-          </div>
-          <div id="edit-task-custom-exp-wrap" class="form-group hidden">
-            <label>Дата и время окончания (по МСК)</label>
-            <input id="edit-task-custom-exp" type="datetime-local" />
-          </div>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" data-close-modal="edit-task-modal">Отмена</button>
-            <button type="submit" class="btn btn-crimson">Сохранить изменения</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- ADD / EDIT REWARD TIER MODAL (WITH 32 CUSTOM HANAMI ICONS PICKER) -->
-    <div id="reward-modal" class="modal-backdrop">
-      <div class="modal-box">
-        <div class="section-title" style="margin-bottom:14px;">
-          <img id="reward-modal-preview-ico" src="/static/assets/icons/chest.png" class="ico ico-md" alt="" />
-          <span id="reward-modal-heading">Добавить уровень</span>
-        </div>
-        <form id="form-save-reward">
-          <input type="hidden" id="reward-edit-tier" value="" />
-          <input type="hidden" id="reward-icon" value="chest" />
-          <div class="form-group">
-            <label>Название приза</label>
-            <input id="reward-title" type="text" placeholder="Например: VIP-роль на 14 дней" required />
-          </div>
-          <div class="form-group">
-            <label>Описание награды</label>
-            <textarea id="reward-desc" rows="2" placeholder="Что получит модератор на этом уровне..." required></textarea>
-          </div>
-          <div class="form-group">
-            <label>Сколько Сакуры нужно</label>
-            <input id="reward-xp" type="number" min="0" max="1000000" value="100" required />
-          </div>
-          <div class="form-group">
-            <label>Выбери кастомную иконку Hanami</label>
-            <div id="icon-picker-grid" class="icon-picker-grid"></div>
-          </div>
-          <div class="form-group">
-            <label class="checkbox-row">
-              <input id="reward-premium" type="checkbox" />
-              <span>Выделить как особую / главную награду уровня</span>
-            </label>
-          </div>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-ghost" data-close-modal="reward-modal">Отмена</button>
-            <button type="submit" class="btn btn-crimson">Сохранить уровень</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div id="toast-container" class="toast-container"></div>
   </div>
 
-  <script src="/static/app.js?v=3.1"></script>
+  <!-- MODAL: SUBMIT TASK -->
+  <div id="submit-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-task-title" class="section-title">Сдать отчёт</h3>
+        <button type="button" class="icon-btn" data-close-modal="submit-modal" aria-label="Закрыть"><svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <form id="submit-task-form" class="form-stack">
+        <input type="hidden" id="modal-task-id" />
+        <div class="form-group">
+          <label for="modal-proof">Доказательство (ссылка на скриншот / сообщение)</label>
+          <input id="modal-proof" type="text" required maxlength="500" placeholder="https://..." />
+        </div>
+        <div class="form-group">
+          <label for="modal-comment">Комментарий (необязательно)</label>
+          <textarea id="modal-comment" rows="2" maxlength="500" placeholder="Дополнительная информация для проверяющего"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="submit-modal">Отмена</button>
+          <button type="submit" class="btn btn-sakura">Отправить на проверку</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / INSERT / EDIT REWARD -->
+  <div id="reward-modal" class="modal-backdrop">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h3 id="reward-modal-heading" class="section-title">Уровень Баттл-пасса</h3>
+        <button type="button" class="icon-btn" data-close-modal="reward-modal" aria-label="Закрыть"><svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <form id="reward-form" class="form-stack">
+        <input type="hidden" id="reward-edit-tier" />
+
+        <div id="reward-insert-pos-wrap" class="form-group">
+          <label for="reward-insert-before">Позиция добавления уровня</label>
+          <select id="reward-insert-before"></select>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="reward-title">Название приза</label>
+            <input id="reward-title" type="text" required maxlength="120" placeholder="Например: Роль Elite" />
+          </div>
+          <div class="form-group">
+            <label for="reward-xp">Цена (Сакура)</label>
+            <input id="reward-xp" type="number" min="0" max="1000000" required value="150" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="reward-desc">Описание награды</label>
+          <input id="reward-desc" type="text" maxlength="300" placeholder="Краткое описание приза для карточки" />
+        </div>
+
+        <div class="form-group">
+          <label>Иконка приза</label>
+          <input id="reward-icon" type="hidden" value="/static/icons/prizes/prize_sakura_points.png" />
+          <div id="reward-icon-picker" class="icon-picker-grid"></div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="reward-premium" type="checkbox" />
+          <span>Особый / Премиальный приз (золотая и алая подсветка карточки)</span>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="reward-modal">Отмена</button>
+          <button type="submit" class="btn btn-sakura">Сохранить уровень</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT TASK -->
+  <div id="edit-task-modal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="section-title">Редактировать задание</h3>
+        <button type="button" class="icon-btn" data-close-modal="edit-task-modal" aria-label="Закрыть"><svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <form id="edit-task-form" class="form-stack">
+        <input type="hidden" id="edit-task-id" />
+        <div class="form-group">
+          <label for="edit-task-title">Название</label>
+          <input id="edit-task-title" type="text" required maxlength="140" />
+        </div>
+        <div class="form-group">
+          <label for="edit-task-desc">Описание</label>
+          <textarea id="edit-task-desc" rows="2" required maxlength="600"></textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="edit-task-cat">Категория</label>
+            <select id="edit-task-cat">
+              <option value="reports">Репорты</option>
+              <option value="calls">Вызовы</option>
+              <option value="voice">Войсы</option>
+              <option value="chat">Чат</option>
+              <option value="special">Особые</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-task-reward">Награда (Сакура)</label>
+            <input id="edit-task-reward" type="number" min="1" max="50000" required />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="edit-task-mode">Режим</label>
+            <select id="edit-task-mode">
+              <option value="repeatable">Многоразовое</option>
+              <option value="daily">Ежедневное</option>
+              <option value="once">Разовое</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-task-slots">Лимит мест (0 = без лимита)</label>
+            <input id="edit-task-slots" type="number" min="0" max="10000" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="edit-task-duration">Таймер действия</label>
+          <select id="edit-task-duration">
+            <option value="keep">Не менять текущий срок</option>
+            <option value="none">Убрать таймер (бессрочно)</option>
+            <option value="3h">Продлить на 3 часа</option>
+            <option value="12h">Продлить на 12 часов</option>
+            <option value="24h">Продлить на 24 часа</option>
+            <option value="7d">Продлить на 7 дней</option>
+            <option value="custom">Указать точную дату (МСК)</option>
+          </select>
+        </div>
+        <div id="edit-task-custom-exp-wrap" class="form-group hidden">
+          <label for="edit-task-custom-exp">Дата и время окончания (МСК)</label>
+          <input id="edit-task-custom-exp" type="datetime-local" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="edit-task-modal">Отмена</button>
+          <button type="submit" class="btn btn-sakura">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT SPECIFIC USER ROLE & PERMISSIONS -->
+  <div id="user-perms-modal" class="modal-backdrop">
+    <div class="modal-box modal-wide">
+      <div class="modal-header">
+        <h3 class="section-title">Настройка роли и прав пользователя</h3>
+        <button type="button" class="icon-btn" data-close-modal="user-perms-modal" aria-label="Закрыть"><svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <form id="user-perms-form" class="form-stack">
+        <input type="hidden" id="perms-user-discord-id" />
+
+        <div class="perms-user-banner">
+          <img id="perms-user-avatar" class="avatar-sm" src="/static/icons/ui/role_moderator.svg" alt="" />
+          <div>
+            <strong id="perms-user-name">—</strong>
+            <div id="perms-user-id-label" class="muted mono-id">ID: —</div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="perms-user-role">Базовая роль пользователя</label>
+          <select id="perms-user-role">
+            <option value="moderator">Moderator (участвует в топе)</option>
+            <option value="master">Master — Розовый (проверка заданий, скрыт из топа)</option>
+            <option value="curator">Curator (проверка, задания, уровни, скрыт из топа)</option>
+            <option value="administrator">Administrator (полный доступ, скрыт из топа)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Индивидуальные права (добавить или запретить поверх роли)</label>
+          <div id="perms-admin-note" class="muted hidden" style="font-size:12px;">
+            У роли Administrator всегда активны все права доступа.
+          </div>
+          <div id="perms-matrix-list" class="perms-matrix"></div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal="user-perms-modal">Отмена</button>
+          <button type="submit" class="btn btn-sakura">Применить права</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=4.0"></script>
 </body>
 </html>
