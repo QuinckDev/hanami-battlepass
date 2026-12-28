@@ -88,6 +88,7 @@ const CAT_META = {
 const ROLE_META = {
   administrator: { label: 'Administrator', icon: 'crown' },
   curator: { label: 'Curator', icon: 'shield' },
+  master: { label: 'Master', icon: 'heart' },
   moderator: { label: 'Moderator', icon: 'sakura' },
   owner: { label: 'Administrator', icon: 'crown' },
   admin: { label: 'Curator', icon: 'shield' },
@@ -102,6 +103,7 @@ const UI_SVG = {
   left: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
   right: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
   trash: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
 };
 
 function resolveIconKey(raw) {
@@ -495,9 +497,10 @@ function renderAll() {
 
   document.getElementById('bp-xp').textContent = user.xp;
 
+  const isReviewer = ['master', 'curator', 'administrator', 'admin', 'owner'].includes(user.role);
   const isCuratorOrAdmin = ['curator', 'administrator', 'admin', 'owner'].includes(user.role);
   const isAdministrator = ['administrator', 'owner'].includes(user.role);
-  document.getElementById('tab-btn-admin').classList.toggle('hidden', !isCuratorOrAdmin);
+  document.getElementById('tab-btn-admin').classList.toggle('hidden', !isReviewer);
   document.getElementById('tab-btn-owner').classList.toggle('hidden', !isAdministrator);
   document.getElementById('rewards-admin-hint').classList.toggle('hidden', !isCuratorOrAdmin);
 
@@ -540,7 +543,7 @@ function renderAll() {
   renderLeaderboard(leaderboard);
 
   if (admin) {
-    renderAdminSection(admin, tasks, isAdministrator);
+    renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator);
   }
 }
 
@@ -598,6 +601,7 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
       const adminToolsHtml = isCuratorOrAdmin
         ? `
           <div class="bp-admin-tools">
+            <button type="button" class="icon-ctrl-btn btn-insert-before" data-action="insert-reward-before" data-tier="${r.tier}" title="Вставить уровень перед ур. ${r.tier}">${UI_SVG.plus}</button>
             <button type="button" class="icon-ctrl-btn" data-action="edit-reward" data-tier="${r.tier}" title="Редактировать">${UI_SVG.edit}</button>
             <button type="button" class="icon-ctrl-btn" data-action="delete-reward" data-tier="${r.tier}" title="Удалить">${UI_SVG.close}</button>
           </div>
@@ -860,7 +864,12 @@ function renderLeaderboard(leaderboard) {
     .join('');
 }
 
-function renderAdminSection(admin, tasks, isAdministrator) {
+function renderAdminSection(admin, tasks, isCuratorOrAdmin, isAdministrator) {
+  const splitGrid = document.getElementById('admin-split-grid');
+  const tasksCol = document.getElementById('admin-tasks-col');
+  if (tasksCol) tasksCol.classList.toggle('hidden', !isCuratorOrAdmin);
+  if (splitGrid) splitGrid.classList.toggle('single-col', !isCuratorOrAdmin);
+
   const pending = admin.submissions.filter((s) => s.status === 'pending');
   const counter = document.getElementById('pending-counter');
   counter.textContent = pending.length;
@@ -936,23 +945,33 @@ function renderAdminSection(admin, tasks, isAdministrator) {
   if (isAdministrator) {
     document.getElementById('owner-users-list').innerHTML = admin.users
       .map((u) => {
-        const canDelete = u.role !== 'administrator' && u.discord_id !== appState.user.discord_id;
-        const delBtnHtml = canDelete
-          ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-user" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Удалить пользователя из базы и топа">${UI_SVG.trash}</button>`
-          : '';
+        const canEdit = u.role !== 'administrator' && u.discord_id !== appState.user.discord_id;
+        const controlsHtml = canEdit
+          ? `
+            <div class="user-role-controls">
+              <select class="inline-role-select" data-role-select-for="${escapeAttr(u.discord_id)}" aria-label="Роль пользователя">
+                <option value="moderator" ${u.role === 'moderator' ? 'selected' : ''}>Moderator</option>
+                <option value="master" ${u.role === 'master' ? 'selected' : ''}>Master</option>
+                <option value="curator" ${u.role === 'curator' ? 'selected' : ''}>Curator</option>
+              </select>
+              <button type="button" class="btn btn-success btn-sm" data-action="inline-save-role" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Применить роль">${UI_SVG.check}</button>
+              <button type="button" class="btn btn-danger btn-sm" data-action="delete-user" data-discord-id="${escapeAttr(u.discord_id)}" data-user-name="${escapeAttr(u.global_name || u.username)}" title="Удалить пользователя из базы и топа">${UI_SVG.trash}</button>
+            </div>
+          `
+          : `<span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>`;
         return `
         <div class="list-item">
           <div style="display:flex;align-items:center;gap:10px;">
             <img src="${safeAvatarUrl(u.avatar_url)}" class="avatar-sm" alt="" />
             <div>
-              <strong>${escapeHtml(u.global_name)}</strong>
+              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                <strong>${escapeHtml(u.global_name)}</strong>
+                <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
+              </div>
               <div class="muted" style="font-size:11px;">ID: ${u.discord_id} • ${u.xp} Сакуры</div>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
-            ${delBtnHtml}
-          </div>
+          ${controlsHtml}
         </div>
       `;
       })
@@ -1013,15 +1032,41 @@ function toggleCustomDuration(prefix) {
   if (select && wrap) wrap.classList.toggle('hidden', select.value !== 'custom');
 }
 
-function openAddRewardModal() {
+function openAddRewardModal(insertBeforeTier = null) {
   const sorted = [...appState.rewards].sort((a, b) => a.tier - b.tier);
-  const lastXp = sorted.length ? Number(sorted[sorted.length - 1].required_xp) : 0;
+  const posWrap = document.getElementById('reward-position-wrap');
+  const posSelect = document.getElementById('reward-insert-before');
+
+  if (posWrap) posWrap.classList.remove('hidden');
+  if (posSelect) {
+    const opts = [
+      `<option value="">В конец ленты (Уровень ${sorted.length + 1})</option>`,
+      ...sorted.map(
+        (r) => `<option value="${r.tier}">Перед уровнем ${r.tier} («${escapeHtml(r.title)}»)</option>`
+      ),
+    ];
+    posSelect.innerHTML = opts.join('');
+    posSelect.value = insertBeforeTier ? String(insertBeforeTier) : '';
+  }
+
+  let suggestedXp = 100;
+  if (insertBeforeTier) {
+    const targetIdx = sorted.findIndex((r) => r.tier === insertBeforeTier);
+    const targetXp = targetIdx >= 0 ? Number(sorted[targetIdx].required_xp) : 100;
+    const prevXp = targetIdx > 0 ? Number(sorted[targetIdx - 1].required_xp) : 0;
+    suggestedXp = Math.max(0, Math.round((prevXp + targetXp) / 2));
+  } else {
+    const lastXp = sorted.length ? Number(sorted[sorted.length - 1].required_xp) : 0;
+    suggestedXp = lastXp + 150;
+  }
 
   document.getElementById('reward-edit-tier').value = '';
-  document.getElementById('reward-modal-heading').textContent = `Добавить уровень ${sorted.length + 1}`;
+  document.getElementById('reward-modal-heading').textContent = insertBeforeTier
+    ? `Вставить уровень перед ур. ${insertBeforeTier}`
+    : `Добавить уровень ${sorted.length + 1}`;
   document.getElementById('reward-title').value = '';
   document.getElementById('reward-desc').value = '';
-  document.getElementById('reward-xp').value = lastXp + 150;
+  document.getElementById('reward-xp').value = suggestedXp;
   document.getElementById('reward-premium').checked = false;
   renderIconPicker('chest');
   openModal('reward-modal');
@@ -1030,6 +1075,9 @@ function openAddRewardModal() {
 function openEditRewardModal(tier) {
   const item = appState.rewards.find((r) => r.tier === tier);
   if (!item) return;
+
+  const posWrap = document.getElementById('reward-position-wrap');
+  if (posWrap) posWrap.classList.add('hidden');
 
   document.getElementById('reward-edit-tier').value = String(tier);
   document.getElementById('reward-modal-heading').textContent = `Редактировать уровень ${tier}`;
@@ -1044,20 +1092,27 @@ function openEditRewardModal(tier) {
 async function saveRewardTier(e) {
   e.preventDefault();
   const editTier = document.getElementById('reward-edit-tier').value.trim();
+  const insertBeforeRaw = document.getElementById('reward-insert-before')?.value?.trim() || '';
   const payload = {
     title: document.getElementById('reward-title').value.trim(),
     description: document.getElementById('reward-desc').value.trim(),
     icon: resolveIconKey(document.getElementById('reward-icon').value),
     required_xp: Number(document.getElementById('reward-xp').value),
     is_premium: document.getElementById('reward-premium').checked,
+    insert_before_tier: !editTier && insertBeforeRaw ? Number(insertBeforeRaw) : null,
   };
   try {
     if (editTier) {
       await api(`/api/admin/rewards/${editTier}`, { method: 'PUT', body: JSON.stringify(payload) });
       showToast(`Уровень ${editTier} обновлён!`, 'success');
     } else {
-      await api('/api/admin/rewards', { method: 'POST', body: JSON.stringify(payload) });
-      showToast('Новый уровень добавлен!', 'success');
+      const res = await api('/api/admin/rewards', { method: 'POST', body: JSON.stringify(payload) });
+      showToast(
+        payload.insert_before_tier
+          ? `Уровень вставлен на позицию ${res.tier}!`
+          : `Новый уровень ${res.tier} добавлен!`,
+        'success'
+      );
     }
     closeModal('reward-modal');
     await refreshState();
@@ -1306,6 +1361,27 @@ async function assignRole(e) {
   }
 }
 
+async function inlineSaveUserRole(discordId, userName = '') {
+  const sel = document.querySelector(`select[data-role-select-for="${CSS.escape(discordId)}"]`);
+  if (!sel) return;
+  const newRole = sel.value;
+  try {
+    await api('/api/owner/roles', {
+      method: 'POST',
+      body: JSON.stringify({
+        discord_id: discordId,
+        display_name: userName,
+        role: newRole,
+      }),
+    });
+    const label = ROLE_META[newRole]?.label || newRole;
+    showToast(`Роль для ${userName || discordId} изменена на ${label}`, 'success');
+    await refreshState();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 async function adjustXp(e) {
   e.preventDefault();
   try {
@@ -1488,7 +1564,9 @@ function bindAllEvents() {
     if (action === 'claim-reward') {
       claimReward(Number(btn.dataset.tier));
     } else if (action === 'add-reward') {
-      openAddRewardModal();
+      openAddRewardModal(null);
+    } else if (action === 'insert-reward-before') {
+      openAddRewardModal(Number(btn.dataset.tier));
     } else if (action === 'edit-reward') {
       openEditRewardModal(Number(btn.dataset.tier));
     } else if (action === 'delete-reward') {
@@ -1505,6 +1583,8 @@ function bindAllEvents() {
       toggleTask(Number(btn.dataset.taskId));
     } else if (action === 'delete-task') {
       deleteTask(Number(btn.dataset.taskId), btn.dataset.taskTitle || '');
+    } else if (action === 'inline-save-role') {
+      inlineSaveUserRole(btn.dataset.discordId, btn.dataset.userName || '');
     } else if (action === 'delete-user') {
       deleteUser(btn.dataset.discordId, btn.dataset.userName || '');
     }

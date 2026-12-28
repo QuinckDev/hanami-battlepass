@@ -14,6 +14,7 @@ SESSION_MAX_AGE = 60 * 60 * 24 * 14  # 14 days
 ROLE_DISPLAY = {
     "administrator": "Administrator",
     "curator": "Curator",
+    "master": "Master",
     "moderator": "Moderator",
 }
 
@@ -24,6 +25,8 @@ def normalize_role(role: str | None) -> str:
         return "administrator"
     if val in ("admin", "curator"):
         return "curator"
+    if val in ("master", "мастер"):
+        return "master"
     return "moderator"
 
 
@@ -160,6 +163,15 @@ async def get_current_user(request: Request) -> dict:
         await db.close()
 
 
+async def require_reviewer(user: dict = Depends(get_current_user)) -> dict:
+    if user["role"] not in ("master", "curator", "administrator"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Недостаточно прав (нужен Master, Curator или Administrator)",
+        )
+    return user
+
+
 async def require_curator(user: dict = Depends(get_current_user)) -> dict:
     if user["role"] not in ("curator", "administrator"):
         raise HTTPException(
@@ -255,6 +267,7 @@ async def dev_login(payload: DevLoginRequest):
     presets = {
         "administrator": ("100000000000000001", "hanami_admin", "Hanami_Administrator", "administrator"),
         "curator": ("100000000000000002", "aoi_curator", "Aoi_Curator", "curator"),
+        "master": ("100000000000000004", "hana_master", "Hana_Master", "master"),
         "moderator": ("100000000000000003", "ren_mod", "Ren_Moderator", "moderator"),
     }
     if norm not in presets:

@@ -1,132 +1,101 @@
 import os
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime, timedelta, timezone
 import aiosqlite
 
-DEFAULT_DB_PATH = "data/hanami_bp.db"
+DATABASE_PATH = os.getenv("DATABASE_PATH", "./data/hanami_bp.db")
+MSK_TZ = timezone(timedelta(hours=3))
 
 
-def get_db_path() -> str:
-    return os.getenv("DATABASE_PATH", DEFAULT_DB_PATH).strip() or DEFAULT_DB_PATH
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def utcnow_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return utcnow().isoformat()
+
+
+def msk_today_str(dt: datetime | None = None) -> str:
+    current = dt or utcnow()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return current.astimezone(MSK_TZ).strftime("%Y-%m-%d")
+
+
+def next_msk_midnight_iso(dt: datetime | None = None) -> str:
+    current = dt or utcnow()
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    msk_now = current.astimezone(MSK_TZ)
+    next_mid = msk_now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    return next_mid.astimezone(timezone.utc).isoformat()
+
+
+def parse_iso_utc(iso_str: str | None) -> datetime | None:
+    if not iso_str:
+        return None
+    val = iso_str.strip()
+    if val.endswith("Z"):
+        val = val[:-1] + "+00:00"
+    dt = datetime.fromisoformat(val)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 async def get_db() -> aiosqlite.Connection:
-    db_path = get_db_path()
-    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    db = await aiosqlite.connect(db_path)
+    os.makedirs(os.path.dirname(os.path.abspath(DATABASE_PATH)), exist_ok=True)
+    db = await aiosqlite.connect(DATABASE_PATH)
     db.row_factory = aiosqlite.Row
     await db.execute("PRAGMA foreign_keys = ON;")
     return db
 
 
-async def log_audit(db: aiosqlite.Connection, actor_discord_id: str, action: str, details: str) -> None:
-    await db.execute(
-        """
-        INSERT INTO audit_logs (actor_discord_id, action, details, created_at)
-        VALUES (?, ?, ?, ?)
-        """,
-        (str(actor_discord_id), action, details, utcnow_iso()),
-    )
-
-
-async def _migrate_users_table_if_needed(db: aiosqlite.Connection) -> None:
-    cur = await db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'")
-    row = await cur.fetchone()
-    if not row or not row["sql"]:
-        return
-
-    ddl = row["sql"]
-    col_cur = await db.execute("PRAGMA table_info(users)")
-    cols = [r["name"] for r in await col_cur.fetchall()]
-
-    needs_rebuild = ("'master'" not in ddl) or ("custom_permissions" not in cols)
-    if not needs_rebuild:
-        return
-
-    has_custom_perms = "custom_permissions" in cols
-    await db.execute("PRAGMA foreign_keys = OFF;")
-    try:
-        await db.execute(
-            """
-            CREATE TABLE users_new (
-                discord_id TEXT PRIMARY KEY,
-                username TEXT NOT NULL,
-                global_name TEXT,
-                avatar_url TEXT,
-                role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('administrator', 'curator', 'master', 'moderator')),
-                custom_permissions TEXT NOT NULL DEFAULT '{}',
-                xp INTEGER NOT NULL DEFAULT 0,
-                claimed_tiers TEXT NOT NULL DEFAULT '[]',
-                created_at TEXT NOT NULL,
-                last_login TEXT NOT NULL
-            )
-            """
-        )
-
-        old_cur = await db.execute("SELECT * FROM users")
-        old_rows = await old_cur.fetchall()
-        for r in old_rows:
-            raw_role = (r["role"] or "moderator").strip().lower()
-            if raw_role in ("owner", "administrator"):
-                norm_role = "administrator"
-            elif raw_role in ("admin", "curator"):
-                norm_role = "curator"
-            elif raw_role == "master":
-                norm_role = "master"
-            else:
-                norm_role = "moderator"
-
-            cperms = r["custom_permissions"] if has_custom_perms and r["custom_permissions"] else "{}"
-            await db.execute(
-                """
-                INSERT INTO users_new (
-                    discord_id, username, global_name, avatar_url, role,
-                    custom_permissions, xp, claimed_tiers, created_at, last_login
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    r["discord_id"],
-                    r["username"],
-                    r["global_name"],
-                    r["avatar_url"],
-                    norm_role,
-                    cperms,
-                    int(r["xp"] or 0),
-                    r["claimed_tiers"] or "[]",
-                    r["created_at"],
-                    r["last_login"],
-                ),
-            )
-
-        await db.execute("DROP TABLE users")
-        await db.execute("ALTER TABLE users_new RENAME TO users")
-        await db.commit()
-    finally:
-        await db.execute("PRAGMA foreign_keys = ON;")
-
-
-async def _migrate_tasks_table_if_needed(db: aiosqlite.Connection) -> None:
-    col_cur = await db.execute("PRAGMA table_info(tasks)")
-    cols = {r["name"] for r in await col_cur.fetchall()}
-    if not cols:
-        return
-    if "max_slots" not in cols:
-        await db.execute("ALTER TABLE tasks ADD COLUMN max_slots INTEGER NOT NULL DEFAULT 0")
-    if "is_daily" not in cols:
-        await db.execute("ALTER TABLE tasks ADD COLUMN is_daily INTEGER NOT NULL DEFAULT 0")
-    if "expires_at" not in cols:
-        await db.execute("ALTER TABLE tasks ADD COLUMN expires_at TEXT")
-    await db.commit()
-
-
 async def init_db() -> None:
     db = await get_db()
     try:
+        # Migrate legacy users table (owner/admin or missing 'master' role in CHECK constraint)
+        schema_cur = await db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users';"
+        )
+        schema_row = await schema_cur.fetchone()
+        if schema_row and schema_row["sql"] and (
+            "'owner'" in schema_row["sql"] or "'master'" not in schema_row["sql"]
+        ):
+            await db.execute("PRAGMA foreign_keys = OFF;")
+            await db.executescript(
+                """
+                CREATE TABLE users_new (
+                    discord_id TEXT PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    global_name TEXT,
+                    avatar_url TEXT,
+                    role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('administrator', 'curator', 'master', 'moderator')),
+                    xp INTEGER NOT NULL DEFAULT 0,
+                    claimed_tiers TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    last_login TEXT NOT NULL
+                );
+
+                INSERT INTO users_new (
+                    discord_id, username, global_name, avatar_url,
+                    role, xp, claimed_tiers, created_at, last_login
+                )
+                SELECT
+                    discord_id, username, global_name, avatar_url,
+                    CASE role
+                        WHEN 'owner' THEN 'administrator'
+                        WHEN 'admin' THEN 'curator'
+                        ELSE role
+                    END,
+                    xp, claimed_tiers, created_at, last_login
+                FROM users;
+
+                DROP TABLE users;
+                ALTER TABLE users_new RENAME TO users;
+                """
+            )
+            await db.execute("PRAGMA foreign_keys = ON;")
+
         await db.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -135,7 +104,6 @@ async def init_db() -> None:
                 global_name TEXT,
                 avatar_url TEXT,
                 role TEXT NOT NULL DEFAULT 'moderator' CHECK (role IN ('administrator', 'curator', 'master', 'moderator')),
-                custom_permissions TEXT NOT NULL DEFAULT '{}',
                 xp INTEGER NOT NULL DEFAULT 0,
                 claimed_tiers TEXT NOT NULL DEFAULT '[]',
                 created_at TEXT NOT NULL,
@@ -176,8 +144,8 @@ async def init_db() -> None:
                 tier INTEGER PRIMARY KEY,
                 title TEXT NOT NULL,
                 description TEXT NOT NULL,
-                icon TEXT NOT NULL DEFAULT '/static/icons/prizes/prize_sakura_points.png',
-                required_xp INTEGER NOT NULL CHECK (required_xp >= 0),
+                icon TEXT NOT NULL DEFAULT 'chest',
+                required_xp INTEGER NOT NULL DEFAULT 100 CHECK (required_xp >= 0),
                 is_premium INTEGER NOT NULL DEFAULT 0
             );
 
@@ -190,44 +158,87 @@ async def init_db() -> None:
             );
             """
         )
-        await db.commit()
 
-        await _migrate_users_table_if_needed(db)
-        await _migrate_tasks_table_if_needed(db)
+        # Safe migration for rewards table
+        r_cols_cur = await db.execute("PRAGMA table_info(rewards);")
+        r_cols = [r["name"] for r in await r_cols_cur.fetchall()]
+        if "required_xp" not in r_cols:
+            await db.execute("ALTER TABLE rewards ADD COLUMN required_xp INTEGER NOT NULL DEFAULT 100;")
+            await db.execute("UPDATE rewards SET required_xp = tier * 100;")
 
-        cur = await db.execute("SELECT COUNT(*) AS cnt FROM rewards")
-        if (await cur.fetchone())["cnt"] == 0:
-            default_rewards = [
-                (1, "Монеты Ханами", "500 монет Ханами на баланс сервера", "/static/icons/prizes/prize_hanami_coin.png", 100, 0),
-                (2, "Поинты модерации", "60 поинтов ветки модерации", "/static/icons/prizes/prize_sakura_points.png", 220, 0),
-                (3, "Скидка на норму", "-20 поинтов к недельной норме", "/static/icons/prizes/prize_coupon.png", 360, 0),
-                (4, "Снятие выговора", "Возможность снять 1 активный выговор", "/static/icons/prizes/prize_warn_clear.png", 520, 0),
-                (5, "Войс «Курилка»", "Доступ в приватный войс вышки на 1 неделю", "/static/icons/prizes/prize_voice_vip.png", 700, 1),
-                (6, "Монеты Ханами", "1000 монет Ханами", "/static/icons/prizes/prize_hanami_coin.png", 900, 0),
-                (7, "Поинты модерации", "100 поинтов ветки модерации", "/static/icons/prizes/prize_sakura_points.png", 1100, 0),
-                (8, "Украшение Discord", "Украшение профиля Discord на выбор до 7$", "/static/icons/prizes/prize_avatar_decor.png", 1350, 1),
-                (9, "Telegram Premium", "Подписка Telegram Premium на ваш аккаунт", "/static/icons/prizes/prize_tg_premium.png", 1650, 1),
-                (10, "Роль Elite", "Престижная донатная роль Elite на сервере", "/static/icons/prizes/prize_elite.png", 2000, 1),
-                (11, "Discord Nitro", "Подписка Discord Nitro (10$)", "/static/icons/prizes/prize_nitro.png", 2400, 1),
-                (12, "Роль Blessed", "Самая топовая донатная роль на сервере Hanami", "/static/icons/prizes/prize_blessed.png", 3000, 1),
-            ]
-            await db.executemany(
-                """
-                INSERT INTO rewards (tier, title, description, icon, required_xp, is_premium)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                default_rewards,
-            )
-            await db.commit()
+        # Safe migration for tasks table (max_slots, is_daily, expires_at)
+        t_cols_cur = await db.execute("PRAGMA table_info(tasks);")
+        t_cols = [r["name"] for r in await t_cols_cur.fetchall()]
+        if "max_slots" not in t_cols:
+            await db.execute("ALTER TABLE tasks ADD COLUMN max_slots INTEGER NOT NULL DEFAULT 0;")
+        if "is_daily" not in t_cols:
+            await db.execute("ALTER TABLE tasks ADD COLUMN is_daily INTEGER NOT NULL DEFAULT 0;")
+        if "expires_at" not in t_cols:
+            await db.execute("ALTER TABLE tasks ADD COLUMN expires_at TEXT;")
 
-        cur = await db.execute("SELECT COUNT(*) AS cnt FROM tasks")
-        if (await cur.fetchone())["cnt"] == 0:
-            now = utcnow_iso()
+        # Migrate legacy 'tickets' category to 'reports'
+        await db.execute("UPDATE tasks SET category = 'reports' WHERE category = 'tickets';")
+
+        # Seed default tasks if table is empty
+        cur = await db.execute("SELECT COUNT(*) AS cnt FROM tasks;")
+        row = await cur.fetchone()
+        if row["cnt"] == 0:
+            now_dt = utcnow()
+            now = now_dt.isoformat()
+            urgent_deadline = (now_dt + timedelta(hours=6)).isoformat()
             default_tasks = [
-                ("Закрыть 5 репортов", "Разбери 5 репортов пользователей с корректным вердиктом и приложи скриншоты.", "reports", 45, 1, 0, 1, None, 1, "system", now),
-                ("Патруль голосовых каналов", "Проведи 30 минут дежурства в активных войсах сервера и зафиксируй порядок.", "voice", 35, 1, 0, 1, None, 1, "system", now),
-                ("Оперативный вызов", "Первым отреагируй на срочный вызов модератора в чате или тикете.", "calls", 50, 1, 0, 0, None, 1, "system", now),
-                ("Чистота основного чата", "Поддерживай порядок и помогай новичкам в основном чате в течение 1 часа.", "chat", 30, 1, 0, 1, None, 1, "system", now),
+                (
+                    "Ежедневный патруль войсов (1 час)",
+                    "Ежедневное задание: провести 60 минут в голосовых каналах с активным мониторингом. Обновляется в 00:00 МСК.",
+                    "voice",
+                    45,
+                    1,
+                    0,
+                    1,
+                    None,
+                    1,
+                    "system",
+                    now,
+                ),
+                (
+                    "Срочный разбор репортов (первые 3 модератора)",
+                    "Ограниченное задание: разобрать 5 репортов от игроков. Успеть могут только первые 3 модератора!",
+                    "reports",
+                    85,
+                    0,
+                    3,
+                    0,
+                    urgent_deadline,
+                    1,
+                    "system",
+                    now,
+                ),
+                (
+                    "Отработать 5 вызовов модерации",
+                    "Оперативно принять 5 вызовов в голосовых или текстовых каналах и урегулировать конфликт.",
+                    "calls",
+                    70,
+                    1,
+                    0,
+                    0,
+                    None,
+                    1,
+                    "system",
+                    now,
+                ),
+                (
+                    "Очистка чата от спама и нарушений",
+                    "Выдать 10 обоснованных мутов/варнов с корректным указанием пункта правил и доказательствами.",
+                    "chat",
+                    50,
+                    1,
+                    0,
+                    0,
+                    None,
+                    1,
+                    "system",
+                    now,
+                ),
             ]
             await db.executemany(
                 """
@@ -239,6 +250,33 @@ async def init_db() -> None:
                 """,
                 default_tasks,
             )
-            await db.commit()
+
+        # Seed default Battle Pass tiers if empty
+        cur = await db.execute("SELECT COUNT(*) AS cnt FROM rewards;")
+        row = await cur.fetchone()
+        if row["cnt"] == 0:
+            default_rewards = [
+                (1, "Старт сезона", "500 монет Ханами", "coin", 100, 0),
+                (2, "Поинты ветки", "50 поинтов модерации", "xp-star", 250, 0),
+                (3, "Снятие выговора", "Возможность снять 1 выговор", "shield", 450, 0),
+                (4, "Скидка на норму", "-25 поинтов к недельной норме", "boost", 700, 0),
+                (5, "Доступ в комнату «Курилка»", "Доступ в войс вышки на 1 неделю", "headphones", 1000, 1),
+            ]
+            await db.executemany(
+                """
+                INSERT INTO rewards (tier, title, description, icon, required_xp, is_premium)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                default_rewards,
+            )
+
+        await db.commit()
     finally:
         await db.close()
+
+
+async def log_audit(db: aiosqlite.Connection, actor_discord_id: str, action: str, details: str) -> None:
+    await db.execute(
+        "INSERT INTO audit_logs (actor_discord_id, action, details, created_at) VALUES (?, ?, ?, ?)",
+        (actor_discord_id, action, details, utcnow_iso()),
+    )

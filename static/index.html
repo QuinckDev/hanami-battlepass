@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#07060a" />
   <title>MODERATION • HANAMI | Battle Pass Activity</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=3.2" />
 </head>
 <body>
   <!-- Atmospheric Hanami Background (always fills real screen 100%) -->
@@ -37,7 +37,7 @@
 
         <div id="dev-login-section" class="dev-box hidden">
           <div class="dev-box-label">Режим локальной разработки (DEV_MODE=true)</div>
-          <div class="dev-grid">
+          <div class="dev-grid dev-grid-4">
             <button type="button" class="btn btn-ghost btn-sm" data-dev-role="administrator">
               <img src="/static/assets/icons/crown.png" class="ico ico-sm" alt="" />
               <span>Admin</span>
@@ -45,6 +45,10 @@
             <button type="button" class="btn btn-ghost btn-sm" data-dev-role="curator">
               <img src="/static/assets/icons/shield.png" class="ico ico-sm" alt="" />
               <span>Curator</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-dev-role="master">
+              <img src="/static/assets/icons/heart.png" class="ico ico-sm" alt="" />
+              <span>Master</span>
             </button>
             <button type="button" class="btn btn-ghost btn-sm" data-dev-role="moderator">
               <img src="/static/assets/icons/sakura.png" class="ico ico-sm" alt="" />
@@ -170,7 +174,7 @@
 
           <div id="rewards-admin-hint" class="admin-hint-strip hidden">
             <img src="/static/assets/icons/shield.png" class="ico ico-xs" alt="" />
-            <span>Режим редактора: редактируй уровни, меняй их местами стрелками или перетаскиванием, добавляй новые кнопкой <strong>+</strong> в конце ленты.</span>
+            <span>Режим редактора: нажми <strong>+</strong> на любой карточке, чтобы вставить уровень <strong>перед ней</strong>, редактируй, меняй местами стрелками или перетаскиванием.</span>
           </div>
 
           <div class="bp-stage-wrap">
@@ -233,9 +237,9 @@
           </div>
         </section>
 
-        <!-- TAB 4: CURATOR & ADMINISTRATOR PANEL -->
+        <!-- TAB 4: MASTER / CURATOR / ADMINISTRATOR PANEL -->
         <section id="tab-admin" class="tab-view scroll-view hidden">
-          <div class="split-grid">
+          <div id="admin-split-grid" class="split-grid">
             <div class="panel">
               <div class="section-title">
                 <img src="/static/assets/icons/shield.png" class="ico ico-md" alt="" />
@@ -244,7 +248,7 @@
               <div id="admin-queue-list"></div>
             </div>
 
-            <div>
+            <div id="admin-tasks-col">
               <div class="panel">
                 <div class="section-title">
                   <img src="/static/assets/icons/level-up.png" class="ico ico-md" alt="" />
@@ -328,10 +332,10 @@
               <div class="panel">
                 <div class="section-title">
                   <img src="/static/assets/icons/crown.png" class="ico ico-md" alt="" />
-                  <span>Выдать или снять права Curator</span>
+                  <span>Добавить или изменить права пользователя</span>
                 </div>
                 <p class="muted" style="margin-bottom:14px;">
-                  Укажи числовой <strong>Discord ID</strong>. Система выдаст права Curator сразу, даже если человек ещё не заходил в Activity.
+                  Укажи числовой <strong>Discord ID</strong>, чтобы выдать роль заранее, либо меняй права прямо в списке персонала справа.
                 </p>
                 <form id="form-assign-role">
                   <div class="form-group">
@@ -340,13 +344,14 @@
                   </div>
                   <div class="form-group">
                     <label>Никнейм для отображения (если ещё не входил)</label>
-                    <input id="role-display-name" type="text" placeholder="Например: Curator_Kira" />
+                    <input id="role-display-name" type="text" placeholder="Например: Master_Hana" />
                   </div>
                   <div class="form-group">
                     <label>Роль в системе</label>
                     <select id="role-select">
                       <option value="curator">Curator (проверка отчётов + настройка наград и заданий)</option>
-                      <option value="moderator">Moderator (выполнение заданий)</option>
+                      <option value="master">Master (розовая роль — проверка отчётов заданий)</option>
+                      <option value="moderator">Moderator (выполнение заданий и участие в топе)</option>
                     </select>
                   </div>
                   <button type="submit" class="btn btn-crimson" style="width:100%;">Сохранить права</button>
@@ -528,6 +533,10 @@
             <label>Описание награды</label>
             <textarea id="reward-desc" rows="2" placeholder="Что получит модератор на этом уровне..." required></textarea>
           </div>
+          <div id="reward-position-wrap" class="form-group">
+            <label>Позиция уровня в ленте</label>
+            <select id="reward-insert-before"></select>
+          </div>
           <div class="form-group">
             <label>Сколько Сакуры нужно</label>
             <input id="reward-xp" type="number" min="0" max="1000000" value="100" required />
@@ -553,6 +562,6 @@
     <div id="toast-container" class="toast-container"></div>
   </div>
 
-  <script src="/static/app.js?v=3.1"></script>
+  <script src="/static/app.js?v=3.2"></script>
 </body>
 </html>

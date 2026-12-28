@@ -248,6 +248,9 @@ body.is-pip .bp-scroll-hint { display: none; }
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
+.dev-grid.dev-grid-4 {
+  grid-template-columns: repeat(2, 1fr);
+}
 
 /* =========================================
    ACTIVITY FULL-STAGE SHELL
@@ -376,6 +379,12 @@ body.is-pip .bp-scroll-hint { display: none; }
   background: rgba(255, 46, 85, 0.22);
   color: #ff8ca1;
   border: 1px solid rgba(255, 46, 85, 0.5);
+}
+.role-master {
+  background: rgba(255, 105, 196, 0.22);
+  color: #ff8ad4;
+  border: 1px solid rgba(255, 110, 200, 0.62);
+  box-shadow: 0 0 12px rgba(255, 105, 196, 0.24);
 }
 .role-moderator {
   background: rgba(46, 197, 255, 0.15);
@@ -1554,4 +1563,35 @@ body.is-mobile-portrait .toast-container {
   bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   right: 12px;
   left: 12px;
+}
+
+
+/* Single-column layout for Master review-only view */
+.split-grid.single-col {
+  grid-template-columns: 1fr;
+}
+
+/* Inline per-user role management in Administrator panel */
+.user-role-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.inline-role-select {
+  width: auto !important;
+  min-width: 118px;
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+  border-radius: 9px !important;
+  background: rgba(14, 9, 20, 0.95) !important;
+}
+.icon-ctrl-btn.btn-insert-before {
+  border-color: rgba(255, 209, 102, 0.45);
+  color: var(--gold);
+}
+.icon-ctrl-btn.btn-insert-before:hover:not(:disabled) {
+  background: rgba(255, 209, 102, 0.22);
+  border-color: var(--gold);
+  color: #fff;
 }

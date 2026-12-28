@@ -24,6 +24,7 @@ from auth import (
     normalize_role,
     require_administrator,
     require_curator,
+    require_reviewer,
     router as auth_router,
 )
 from database import (
@@ -46,7 +47,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="3.1.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="3.2.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -241,7 +242,7 @@ async def get_state(user: dict = Depends(get_current_user)):
         rewards = [dict(r) for r in await r_cur.fetchall()]
 
         lb_cur = await db.execute(
-            "SELECT discord_id, username, global_name, avatar_url, role, xp FROM users ORDER BY xp DESC, created_at ASC LIMIT 15"
+            "SELECT discord_id, username, global_name, avatar_url, role, xp FROM users WHERE role = 'moderator' ORDER BY xp DESC, created_at ASC LIMIT 15"
         )
         leaderboard = []
         for r in await lb_cur.fetchall():
@@ -263,7 +264,7 @@ async def get_state(user: dict = Depends(get_current_user)):
         my_submissions = [dict(r) for r in await my_sub_cur.fetchall()]
 
         curator_data = None
-        if user["role"] in ("curator", "administrator"):
+        if user["role"] in ("master", "curator", "administrator"):
             all_sub_cur = await db.execute(
                 """
                 SELECT s.*,
@@ -282,20 +283,24 @@ async def get_state(user: dict = Depends(get_current_user)):
             )
             all_submissions = [dict(r) for r in await all_sub_cur.fetchall()]
 
-            users_cur = await db.execute(
-                """
-                SELECT * FROM users
-                ORDER BY CASE role
-                    WHEN 'administrator' THEN 0
-                    WHEN 'curator' THEN 1
-                    ELSE 2
-                END, xp DESC
-                """
-            )
-            all_users = [serialize_user(dict(r), rewards) for r in await users_cur.fetchall()]
+            all_users = []
+            audit_logs = []
+            if user["role"] == "administrator":
+                users_cur = await db.execute(
+                    """
+                    SELECT * FROM users
+                    ORDER BY CASE role
+                        WHEN 'administrator' THEN 0
+                        WHEN 'curator' THEN 1
+                        WHEN 'master' THEN 2
+                        ELSE 3
+                    END, xp DESC
+                    """
+                )
+                all_users = [serialize_user(dict(r), rewards) for r in await users_cur.fetchall()]
 
-            logs_cur = await db.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 40")
-            audit_logs = [dict(r) for r in await logs_cur.fetchall()]
+                logs_cur = await db.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 40")
+                audit_logs = [dict(r) for r in await logs_cur.fetchall()]
 
             curator_data = {
                 "submissions": all_submissions,
@@ -456,7 +461,7 @@ class ReviewSubmissionRequest(BaseModel):
 
 
 @app.post("/api/admin/submissions/{sub_id}/review")
-async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, curator: dict = Depends(require_curator)):
+async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, curator: dict = Depends(require_reviewer)):
     db = await get_db()
     try:
         s_cur = await db.execute(
@@ -702,6 +707,7 @@ class RewardPayload(BaseModel):
     icon: str = Field(default="chest", min_length=1, max_length=40)
     required_xp: int = Field(..., ge=0, le=1000000)
     is_premium: bool = False
+    insert_before_tier: int | None = Field(default=None, ge=1)
 
 
 @app.post("/api/admin/rewards")
@@ -710,7 +716,41 @@ async def add_reward_tier(payload: RewardPayload, curator: dict = Depends(requir
     try:
         cur = await db.execute("SELECT COALESCE(MAX(tier), 0) AS max_tier FROM rewards")
         row = await cur.fetchone()
-        next_tier = int(row["max_tier"]) + 1
+        max_tier = int(row["max_tier"])
+
+        insert_pos = payload.insert_before_tier
+        if insert_pos is not None and 1 <= insert_pos <= max_tier:
+            target_tier = insert_pos
+            # Shift existing tiers >= target_tier UP by +1 in DESC order to avoid PRIMARY KEY conflict
+            higher_cur = await db.execute(
+                "SELECT tier FROM rewards WHERE tier >= ? ORDER BY tier DESC",
+                (target_tier,),
+            )
+            higher_rows = await higher_cur.fetchall()
+            for r in higher_rows:
+                old_t = int(r["tier"])
+                await db.execute("UPDATE rewards SET tier = ? WHERE tier = ?", (old_t + 1, old_t))
+
+            # Shift claimed_tiers >= target_tier UP by +1 so users keep claims on shifted rewards
+            users_cur = await db.execute("SELECT discord_id, claimed_tiers FROM users")
+            for u in await users_cur.fetchall():
+                claimed = json.loads(u["claimed_tiers"] or "[]")
+                new_claimed = [c + 1 if c >= target_tier else c for c in claimed]
+                if new_claimed != claimed:
+                    await db.execute(
+                        "UPDATE users SET claimed_tiers = ? WHERE discord_id = ?",
+                        (json.dumps(sorted(set(new_claimed))), u["discord_id"]),
+                    )
+            audit_msg = (
+                f"Вставлен уровень {target_tier} перед существующими "
+                f"(«{payload.title.strip()}», цена: {payload.required_xp} Сакуры)"
+            )
+        else:
+            target_tier = max_tier + 1
+            audit_msg = (
+                f"Добавлен уровень {target_tier} "
+                f"(«{payload.title.strip()}», цена: {payload.required_xp} Сакуры)"
+            )
 
         await db.execute(
             """
@@ -718,7 +758,7 @@ async def add_reward_tier(payload: RewardPayload, curator: dict = Depends(requir
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
-                next_tier,
+                target_tier,
                 payload.title.strip(),
                 payload.description.strip(),
                 payload.icon.strip() or "chest",
@@ -726,14 +766,9 @@ async def add_reward_tier(payload: RewardPayload, curator: dict = Depends(requir
                 1 if payload.is_premium else 0,
             ),
         )
-        await log_audit(
-            db,
-            curator["discord_id"],
-            "REWARD_ADDED",
-            f"Добавлен уровень {next_tier} («{payload.title.strip()}», цена: {payload.required_xp} Сакуры)",
-        )
+        await log_audit(db, curator["discord_id"], "REWARD_ADDED", audit_msg)
         await db.commit()
-        return {"ok": True, "tier": next_tier}
+        return {"ok": True, "tier": target_tier}
     finally:
         await db.close()
 
@@ -874,7 +909,7 @@ async def swap_reward_tiers(payload: SwapRewardsRequest, curator: dict = Depends
 
 class AssignRoleRequest(BaseModel):
     discord_id: str = Field(..., min_length=5, max_length=32, pattern="^[0-9]+$")
-    role: str = Field(..., pattern="^(curator|admin|moderator)$")
+    role: str = Field(..., pattern="^(curator|admin|master|moderator)$")
     display_name: str = Field(default="", max_length=64)
 
 
