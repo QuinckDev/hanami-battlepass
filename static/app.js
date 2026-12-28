@@ -1,5 +1,9 @@
 /* =========================================================
-   HANAMI BATTLE PASS — DISCORD ACTIVITY CLIENT (CSP-SAFE)
+   HANAMI BATTLE PASS v3.0 — DISCORD ACTIVITY CLIENT
+   - Proportional Auto-Scaling (Non-Fullscreen & Discord PiP)
+   - Native Mobile Portrait Mode (iOS / Android)
+   - 32 Custom Hanami Medallion Icons (Zero System Emojis)
+   - 100% CSP-Safe (No Inline Event Handlers)
    ========================================================= */
 let appState = null;
 let sessionToken = null;
@@ -12,22 +16,109 @@ let countdownTimer = null;
 let autoRefreshPending = false;
 let hasAutoScrolledTrack = false;
 let petalBurstCallback = null;
+let currentStageScale = 1;
 
-const CAT_LABELS = {
-  reports: 'Репорты',
-  calls: 'Вызовы',
-  voice: 'Войсы',
-  chat: 'Чат',
-  special: 'Особые',
+const CUSTOM_ICONS = [
+  { key: 'sakura', label: 'Сакура' },
+  { key: 'double-sakura', label: 'Двойной цвет' },
+  { key: 'battlepass', label: 'Баттл-пасс' },
+  { key: 'level-up', label: 'Уровень' },
+  { key: 'xp-star', label: 'Опыт' },
+  { key: 'fire', label: 'Огонь' },
+  { key: 'crown', label: 'Корона' },
+  { key: 'trophy', label: 'Кубок' },
+  { key: 'gamepad', label: 'Геймпад' },
+  { key: 'target', label: 'Прицел' },
+  { key: 'duel', label: 'Дуэль' },
+  { key: 'wings', label: 'Крылья' },
+  { key: 'shield', label: 'Щит' },
+  { key: 'rank-diamond', label: 'Ранг' },
+  { key: 'coin', label: 'Валюта' },
+  { key: 'chest', label: 'Сундук' },
+  { key: 'headphones', label: 'Наушники' },
+  { key: 'mic', label: 'Микрофон' },
+  { key: 'voice', label: 'Голос' },
+  { key: 'boost', label: 'Буст' },
+  { key: 'heart', label: 'Сердце' },
+  { key: 'vip', label: 'VIP' },
+  { key: 'timer', label: 'Таймер' },
+  { key: 'bell', label: 'Звонок' },
+  { key: 'emoji-smile', label: 'Улыбка' },
+  { key: 'emoji-laugh', label: 'Смех' },
+  { key: 'emoji-wink', label: 'Подмиг' },
+  { key: 'emoji-love', label: 'Любовь' },
+  { key: 'emoji-cool', label: 'Крутой' },
+  { key: 'emoji-shock', label: 'Шок' },
+  { key: 'emoji-angry', label: 'Злость' },
+  { key: 'emoji-skull', label: 'Череп' },
+];
+
+const VALID_ICON_SET = new Set(CUSTOM_ICONS.map((i) => i.key));
+
+// Backwards-compatible mapping for old Unicode emoji values already stored in SQLite
+const LEGACY_EMOJI_MAP = {
+  '\u2744\uFE0F': 'double-sakura',
+  '\u2744': 'double-sakura',
+  '\uD83D\uDEE1\uFE0F': 'shield',
+  '\uD83D\uDEE1': 'shield',
+  '\uD83C\uDF38': 'sakura',
+  '\uD83C\uDF19': 'wings',
+  '\uD83D\uDC8E': 'rank-diamond',
+  '\uD83C\uDF81': 'chest',
+  '\u2696\uFE0F': 'duel',
+  '\u2696': 'duel',
+  '\uD83C\uDF1F': 'xp-star',
+  '\uD83D\uDC51': 'crown',
+  '\uD83C\uDFC6': 'trophy',
+  '\uD83D\uDD25': 'fire',
+  '\uD83C\uDFEE': 'bell',
+  '\u2694\uFE0F': 'duel',
+  '\u2694': 'duel',
+  '\uD83D\uDCA0': 'rank-diamond',
 };
 
-const ROLE_LABELS = {
-  administrator: '👑 Administrator',
-  curator: '🛡️ Curator',
-  moderator: '🌸 Moderator',
-  owner: '👑 Administrator',
-  admin: '🛡️ Curator',
+const CAT_META = {
+  reports: { label: 'Репорты', icon: 'target' },
+  calls: { label: 'Вызовы', icon: 'mic' },
+  voice: { label: 'Войсы', icon: 'headphones' },
+  chat: { label: 'Чат', icon: 'voice' },
+  special: { label: 'Особые', icon: 'duel' },
 };
+
+const ROLE_META = {
+  administrator: { label: 'Administrator', icon: 'crown' },
+  curator: { label: 'Curator', icon: 'shield' },
+  moderator: { label: 'Moderator', icon: 'sakura' },
+  owner: { label: 'Administrator', icon: 'crown' },
+  admin: { label: 'Curator', icon: 'shield' },
+};
+
+// Crisp geometric SVG UI controls (no system emojis)
+const UI_SVG = {
+  check: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  close: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  left: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
+  right: '<svg viewBox="0 0 24 24" class="svg-ico-sm" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
+};
+
+function resolveIconKey(raw) {
+  const val = String(raw ?? '').trim();
+  if (VALID_ICON_SET.has(val)) return val;
+  if (LEGACY_EMOJI_MAP[val]) return LEGACY_EMOJI_MAP[val];
+  return 'chest';
+}
+
+function iconHtml(rawKey, cls = 'ico ico-xs') {
+  const key = resolveIconKey(rawKey);
+  return `<img src="/static/assets/icons/${key}.png" class="${cls}" alt="" />`;
+}
+
+function roleBadgeHtml(roleKey) {
+  const meta = ROLE_META[roleKey] || { label: roleKey, icon: 'sakura' };
+  return `${iconHtml(meta.icon, 'ico')}<span>${escapeHtml(meta.label)}</span>`;
+}
 
 function isRunningInDiscord() {
   const params = new URLSearchParams(window.location.search);
@@ -59,12 +150,59 @@ function escapeAttr(str) {
     .replace(/>/g, '&gt;');
 }
 
+// ==========================================
+// ADAPTIVE VIEWPORT AUTO-SCALER (Desktop, PiP, iPhone, Android)
+// ==========================================
+
+function updateViewportScale() {
+  const stage = document.getElementById('stage-scaler');
+  if (!stage) return;
+
+  const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  const isPortraitMobile = vh > vw && vw <= 760;
+
+  if (isPortraitMobile) {
+    // Portrait iPhone / Android: native 1:1 touch layout with bottom nav dock
+    currentStageScale = 1;
+    document.body.classList.add('is-mobile-portrait');
+    document.body.classList.remove('is-pip');
+    stage.style.width = `${vw}px`;
+    stage.style.height = `${vh}px`;
+    stage.style.transform = 'none';
+    return;
+  }
+
+  document.body.classList.remove('is-mobile-portrait');
+
+  // Landscape (Desktop Fullscreen, Non-Fullscreen Discord, PiP Mini-Window, or Landscape Phone)
+  const baseW = isTouch ? 980 : 1140;
+  const baseH = isTouch ? 540 : 640;
+  const rawScale = Math.min(1, vw / baseW, vh / baseH);
+  const scale = Math.max(0.22, Number(rawScale.toFixed(4)));
+  currentStageScale = scale;
+
+  document.body.classList.toggle('is-pip', scale < 0.46);
+
+  if (scale < 0.999) {
+    stage.style.width = `${Math.ceil(vw / scale)}px`;
+    stage.style.height = `${Math.ceil(vh / scale)}px`;
+    stage.style.transform = `scale(${scale})`;
+  } else {
+    stage.style.width = '100%';
+    stage.style.height = '100%';
+    stage.style.transform = 'none';
+  }
+}
+
 function showToast(msg, type = 'info') {
   const box = document.getElementById('toast-container');
   if (!box) return;
+  const ico = type === 'success' ? 'sakura' : type === 'error' ? 'emoji-angry' : 'bell';
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.textContent = msg;
+  el.innerHTML = `${iconHtml(ico, 'ico ico-xs')}<span>${escapeHtml(msg)}</span>`;
   box.appendChild(el);
   setTimeout(() => el.remove(), 3600);
 }
@@ -78,6 +216,7 @@ function openActivityDialog({
   danger = false,
 }) {
   return new Promise((resolve) => {
+    const stage = document.getElementById('stage-scaler') || document.body;
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop open';
     backdrop.style.zIndex = '130';
@@ -91,7 +230,10 @@ function openActivityDialog({
 
     backdrop.innerHTML = `
       <div class="modal-box">
-        <div class="section-title" style="margin-bottom:8px;">${escapeHtml(title)}</div>
+        <div class="section-title" style="margin-bottom:8px;">
+          ${iconHtml(danger ? 'emoji-angry' : 'shield', 'ico ico-md')}
+          <span>${escapeHtml(title)}</span>
+        </div>
         <div class="muted" style="margin-bottom:14px;">${escapeHtml(message)}</div>
         ${inputHtml}
         <div class="modal-actions">
@@ -117,7 +259,7 @@ function openActivityDialog({
       }
     });
 
-    document.body.appendChild(backdrop);
+    stage.appendChild(backdrop);
     const inputEl = backdrop.querySelector('#activity-dialog-input');
     if (inputEl) {
       inputEl.focus();
@@ -175,6 +317,24 @@ async function bootDiscordActivity(clientId) {
   discordSdk = new DiscordSDK(clientId);
   await discordSdk.ready();
 
+  // Allow both Portrait and Landscape on iOS & Android
+  try {
+    if (discordSdk.commands.setOrientationLockState) {
+      await discordSdk.commands.setOrientationLockState({
+        lock_state: 1, // UNLOCKED
+        picture_in_picture_lock_state: 1,
+        grid_lock_state: 1,
+      });
+    }
+  } catch (_) {}
+
+  // React to Discord PiP / Focused layout switches immediately
+  try {
+    discordSdk.subscribe('ACTIVITY_LAYOUT_MODE_UPDATE', () => {
+      setTimeout(updateViewportScale, 40);
+    });
+  } catch (_) {}
+
   const { code } = await discordSdk.commands.authorize({
     client_id: clientId,
     response_type: 'code',
@@ -202,9 +362,7 @@ async function bootDiscordActivity(clientId) {
       activeParticipants = event?.participants || [];
       renderParticipants();
     });
-  } catch (_) {
-    // Опционально
-  }
+  } catch (_) {}
 }
 
 function renderParticipants() {
@@ -249,6 +407,7 @@ async function refreshState(silent = false) {
     document.getElementById('main-app').classList.remove('hidden');
     renderAll();
     updateCountdowns();
+    updateViewportScale();
     if (!hasAutoScrolledTrack) {
       hasAutoScrolledTrack = true;
       setTimeout(() => scrollToCurrentTier(false), 120);
@@ -272,6 +431,10 @@ function switchTab(tab) {
     setTimeout(() => scrollToCurrentTier(false), 60);
   }
 }
+
+// ==========================================
+// COUNTDOWNS
+// ==========================================
 
 function formatDuration(ms) {
   if (ms <= 0) return '00:00:00';
@@ -313,6 +476,10 @@ function updateCountdowns() {
   }
 }
 
+// ==========================================
+// RENDERING
+// ==========================================
+
 function renderAll() {
   const { user, tasks, rewards, leaderboard, my_submissions, admin } = appState;
 
@@ -322,7 +489,7 @@ function renderAll() {
   document.getElementById('hdr-level-chip').textContent = user.level;
 
   const roleBadge = document.getElementById('hdr-role');
-  roleBadge.textContent = ROLE_LABELS[user.role] || user.role;
+  roleBadge.innerHTML = roleBadgeHtml(user.role);
   roleBadge.className = `role-badge role-${user.role}`;
 
   document.getElementById('bp-xp').textContent = user.xp;
@@ -345,8 +512,8 @@ function renderAll() {
     document.getElementById('bp-next-text').textContent = '';
   } else if (!nextTier) {
     document.getElementById('bp-progress-fill').style.width = '100%';
-    document.getElementById('bp-stage-text').textContent = 'Все уровни сезона открыты!';
-    document.getElementById('bp-next-text').textContent = 'Максимум 🏆';
+    document.getElementById('bp-stage-text').textContent = 'Все уровни сезона открыты';
+    document.getElementById('bp-next-text').innerHTML = `${iconHtml('trophy', 'ico ico-xs')}<span>Максимум</span>`;
   } else {
     const prevReq = prevTier ? Number(prevTier.required_xp) : 0;
     const span = Math.max(1, Number(nextTier.required_xp) - prevReq);
@@ -355,8 +522,8 @@ function renderAll() {
     const left = Math.max(0, Number(nextTier.required_xp) - user.xp);
 
     document.getElementById('bp-progress-fill').style.width = `${pct}%`;
-    document.getElementById('bp-stage-text').textContent = `${user.xp} / ${nextTier.required_xp} 🌸`;
-    document.getElementById('bp-next-text').textContent = `До ${nextTier.tier} ур.: ${left} 🌸`;
+    document.getElementById('bp-stage-text').innerHTML = `${user.xp} / ${nextTier.required_xp} ${iconHtml('sakura', 'ico ico-xs')}`;
+    document.getElementById('bp-next-text').innerHTML = `До ${nextTier.tier} ур.: ${left} ${iconHtml('sakura', 'ico ico-xs')}`;
   }
 
   const claimable = sortedRewards.filter(
@@ -420,18 +587,18 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
             ? 'is-current-target'
             : '';
 
-      let actionBtnHtml = `<button type="button" class="btn btn-ghost btn-sm" style="width:100%;" disabled>🔒 ${reqXp} 🌸</button>`;
+      let actionBtnHtml = `<button type="button" class="btn btn-ghost btn-sm" style="width:100%;" disabled>${UI_SVG.lock}<span>${reqXp}</span>${iconHtml('sakura', 'ico ico-xs')}</button>`;
       if (claimed) {
-        actionBtnHtml = `<button type="button" class="btn btn-success btn-sm" style="width:100%;" disabled>✔ Получено</button>`;
+        actionBtnHtml = `<button type="button" class="btn btn-success btn-sm" style="width:100%;" disabled>${UI_SVG.check}<span>Получено</span></button>`;
       } else if (unlocked) {
-        actionBtnHtml = `<button type="button" class="btn btn-crimson btn-pulse btn-sm" style="width:100%;" data-action="claim-reward" data-tier="${r.tier}">Забрать</button>`;
+        actionBtnHtml = `<button type="button" class="btn btn-crimson btn-pulse btn-sm" style="width:100%;" data-action="claim-reward" data-tier="${r.tier}">${iconHtml('chest', 'ico ico-xs')}<span>Забрать</span></button>`;
       }
 
       const adminToolsHtml = isCuratorOrAdmin
         ? `
           <div class="bp-admin-tools">
-            <button type="button" class="icon-ctrl-btn" data-action="edit-reward" data-tier="${r.tier}" title="Редактировать">✏️</button>
-            <button type="button" class="icon-ctrl-btn" data-action="delete-reward" data-tier="${r.tier}" title="Удалить">✕</button>
+            <button type="button" class="icon-ctrl-btn" data-action="edit-reward" data-tier="${r.tier}" title="Редактировать">${UI_SVG.edit}</button>
+            <button type="button" class="icon-ctrl-btn" data-action="delete-reward" data-tier="${r.tier}" title="Удалить">${UI_SVG.close}</button>
           </div>
         `
         : '';
@@ -439,24 +606,26 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
       const reorderHtml = isCuratorOrAdmin
         ? `
           <div class="bp-reorder-row">
-            <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${sortedRewards[idx - 1]?.tier || r.tier}" ${idx === 0 ? 'disabled' : ''} title="Сдвинуть влево">◀</button>
+            <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${sortedRewards[idx - 1]?.tier || r.tier}" ${idx === 0 ? 'disabled' : ''} title="Сдвинуть влево">${UI_SVG.left}</button>
             <span class="muted" style="font-size:10px;">Ур. ${r.tier}</span>
-            <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${sortedRewards[idx + 1]?.tier || r.tier}" ${idx === sortedRewards.length - 1 ? 'disabled' : ''} title="Сдвинуть вправо">▶</button>
+            <button type="button" class="icon-ctrl-btn" data-action="swap-reward" data-tier-a="${r.tier}" data-tier-b="${sortedRewards[idx + 1]?.tier || r.tier}" ${idx === sortedRewards.length - 1 ? 'disabled' : ''} title="Сдвинуть вправо">${UI_SVG.right}</button>
           </div>
         `
         : '';
 
-      const rarityLabel = isEpic ? '★ ОСОБАЯ' : `УРОВЕНЬ ${r.tier}`;
+      const rarityHtml = isEpic
+        ? `${iconHtml('vip', 'ico ico-xs')}<span>ОСОБАЯ</span>`
+        : `<span>УРОВЕНЬ ${r.tier}</span>`;
 
       return `
         <div class="bp-tier-col ${isLast ? 'is-last-tier' : ''}" data-tier-col="${r.tier}">
           <div class="bp-card ${stateClass} ${isEpic ? 'is-epic' : ''}" ${isCuratorOrAdmin ? `draggable="true" data-drag-tier="${r.tier}"` : ''}>
             <div>
               <div class="bp-card-top">
-                <span class="bp-rarity-tag">${rarityLabel}</span>
+                <span class="bp-rarity-tag">${rarityHtml}</span>
                 ${adminToolsHtml}
               </div>
-              <div class="bp-card-icon-wrap">${escapeHtml(r.icon)}</div>
+              <div class="bp-card-icon-wrap">${iconHtml(r.icon, 'ico ico-reward')}</div>
               <div class="bp-card-body">
                 <div class="bp-card-title">${escapeHtml(r.title)}</div>
                 <div class="bp-card-desc">${escapeHtml(r.description)}</div>
@@ -475,8 +644,8 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
             <div class="rail-seg rail-seg-right">
               <div class="rail-seg-fill" style="width:${rightFill}%"></div>
             </div>
-            <div class="rail-node ${nodeClass}">${claimed ? '✓' : r.tier}</div>
-            <div class="rail-xp-label">${reqXp} 🌸</div>
+            <div class="rail-node ${nodeClass}">${claimed ? UI_SVG.check : r.tier}</div>
+            <div class="rail-xp-label"><span>${reqXp}</span>${iconHtml('sakura', 'ico')}</div>
           </div>
         </div>
       `;
@@ -538,15 +707,19 @@ function renderTasks() {
 
   grid.innerHTML = filtered
     .map((t) => {
+      const cat = CAT_META[t.category] || { label: t.category, icon: 'gamepad' };
       const modeLabel = t.is_daily ? 'Ежедневное' : t.repeatable ? 'Многоразовое' : 'Разовое';
-      const dailyBadgeHtml = t.is_daily ? `<span class="daily-badge">☀️ Ежедневное</span>` : '';
+      const dailyBadgeHtml = t.is_daily
+        ? `<span class="daily-badge">${iconHtml('boost', 'ico ico-xs')}<span>Ежедневное</span></span>`
+        : '';
 
       let slotsBadgeHtml = '';
       if (t.max_slots > 0) {
         const isFull = t.slots_left <= 0;
         slotsBadgeHtml = `
           <span class="slots-badge ${isFull ? 'slots-full' : ''}">
-            👥 Мест: ${t.occupied_slots}/${t.max_slots}
+            ${iconHtml('fire', 'ico ico-xs')}
+            <span>Мест: ${t.occupied_slots}/${t.max_slots}</span>
           </span>
         `;
       }
@@ -554,11 +727,11 @@ function renderTasks() {
       let timerHtml = '';
       if (t.expires_at) {
         if (t.is_expired) {
-          timerHtml = `<div class="timer-strip timer-expired"><span>⌛ Срок истёк</span></div>`;
+          timerHtml = `<div class="timer-strip timer-expired"><span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Срок истёк</span></span></div>`;
         } else {
           timerHtml = `
             <div class="timer-strip">
-              <span>⏳ Осталось:</span>
+              <span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Осталось:</span></span>
               <strong data-countdown="${escapeAttr(t.expires_at)}" data-kind="expire">--:--:--</strong>
             </div>
           `;
@@ -566,7 +739,7 @@ function renderTasks() {
       } else if (t.is_daily && t.daily_reset_at) {
         timerHtml = `
           <div class="timer-strip timer-daily">
-            <span>🔄 Сброс через:</span>
+            <span class="timer-strip-left">${iconHtml('timer', 'ico ico-xs')}<span>Сброс через:</span></span>
             <strong data-countdown="${escapeAttr(t.daily_reset_at)}" data-kind="daily">--:--:--</strong>
           </div>
         `;
@@ -581,11 +754,11 @@ function renderTasks() {
           <div>
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
               <div class="task-badges-row">
-                <span class="cat-badge">${CAT_LABELS[t.category] || t.category} • ${modeLabel}</span>
+                <span class="cat-badge">${iconHtml(cat.icon, 'ico ico-xs')}<span>${cat.label} • ${modeLabel}</span></span>
                 ${dailyBadgeHtml}
                 ${slotsBadgeHtml}
               </div>
-              <span class="reward-tag">+${t.reward} 🌸</span>
+              <span class="reward-tag">+${t.reward} ${iconHtml('sakura', 'ico ico-xs')}</span>
             </div>
             <div style="font-weight:800;font-size:15px;margin-bottom:5px;color:#fff;">${escapeHtml(t.title)}</div>
             <div class="muted" style="font-size:12.5px;">${escapeHtml(t.description)}</div>
@@ -607,11 +780,11 @@ function renderMySubmissions(my_submissions) {
   el.innerHTML = my_submissions
     .map((s) => {
       const stMap = {
-        pending: ['st-pending', '⏳ На проверке'],
-        approved: ['st-approved', `✅ Одобрено (+${s.task_reward} 🌸)`],
-        rejected: ['st-rejected', '❌ Отклонено'],
+        pending: ['st-pending', 'timer', 'На проверке'],
+        approved: ['st-approved', 'sakura', `Одобрено (+${s.task_reward})`],
+        rejected: ['st-rejected', 'emoji-angry', 'Отклонено'],
       };
-      const [cls, label] = stMap[s.status] || ['st-pending', s.status];
+      const [cls, ico, label] = stMap[s.status] || ['st-pending', 'timer', s.status];
       return `
         <div class="list-item">
           <div>
@@ -619,7 +792,7 @@ function renderMySubmissions(my_submissions) {
             <div class="muted" style="font-size:12px;">Пруф: ${escapeHtml(s.proof)}</div>
             ${s.review_note ? `<div style="font-size:12px;color:#ff9eb0;margin-top:3px;">Комментарий: ${escapeHtml(s.review_note)}</div>` : ''}
           </div>
-          <span class="status-pill ${cls}">${label}</span>
+          <span class="status-pill ${cls}">${iconHtml(ico, 'ico ico-xs')}<span>${label}</span></span>
         </div>
       `;
     })
@@ -640,8 +813,8 @@ function renderLeaderboard(leaderboard) {
   spotlightBox.innerHTML = `
     <div class="spotlight-banner">
       <div class="spotlight-pills">
-        <span class="banner-pill pill-crimson">#Самый активный 🔥</span>
-        <span class="banner-pill">#Сезон Ханами 🌸</span>
+        <span class="banner-pill pill-crimson">${iconHtml('fire', 'ico ico-xs')}<span>#Самый активный</span></span>
+        <span class="banner-pill">${iconHtml('double-sakura', 'ico ico-xs')}<span>#Сезон Ханами</span></span>
       </div>
       <div class="spotlight-grid">
         <div class="spotlight-user-box">
@@ -649,14 +822,15 @@ function renderLeaderboard(leaderboard) {
           <div>
             <div class="spotlight-name">${escapeHtml(top1.global_name || top1.username)}</div>
             <div class="spotlight-role-line">
-              Роль: <span class="role-badge role-${top1.role}">${ROLE_LABELS[top1.role] || top1.role}</span>
-              • Уровень ${top1.level}
+              <span>Роль:</span>
+              <span class="role-badge role-${top1.role}">${roleBadgeHtml(top1.role)}</span>
+              <span>• Уровень ${top1.level}</span>
             </div>
           </div>
         </div>
         <div class="spotlight-score-box">
           <div class="spotlight-score-val">${top1.xp}</div>
-          <div class="spotlight-score-sub">Валюта • Сакура 🌸</div>
+          <div class="spotlight-score-sub">${iconHtml('sakura', 'ico ico-xs')}<span>Валюта • Сакура</span></div>
         </div>
       </div>
     </div>
@@ -671,11 +845,13 @@ function renderLeaderboard(leaderboard) {
           <img src="${safeAvatarUrl(item.avatar_url)}" class="avatar-sm" alt="" />
           <div>
             <strong>${escapeHtml(item.global_name || item.username)}</strong>
-            <span class="role-badge role-${item.role}" style="margin-left:6px;">${ROLE_LABELS[item.role] || item.role}</span>
+            <span class="role-badge role-${item.role}" style="margin-left:6px;">${roleBadgeHtml(item.role)}</span>
           </div>
         </div>
-        <div>
-          <span class="muted">Ур. ${item.level}</span> • <strong style="color:var(--crimson-soft);">${item.xp} 🌸</strong>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="muted">Ур. ${item.level} •</span>
+          <strong style="color:var(--crimson-soft);">${item.xp}</strong>
+          ${iconHtml('sakura', 'ico ico-xs')}
         </div>
       </div>
     `
@@ -698,12 +874,15 @@ function renderAdminSection(admin, tasks, isAdministrator) {
         const isPending = s.status === 'pending';
         return `
           <div class="list-item" style="align-items:flex-start;">
-            <div style="flex:1;min-width:200px;">
+            <div style="flex:1;min-width:190px;">
               <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
                 <strong>${escapeHtml(s.user_global_name)}</strong>
                 <span class="muted" style="font-size:11px;">(${s.user_discord_id})</span>
               </div>
-              <div style="font-weight:700;color:var(--crimson-soft);">${escapeHtml(s.task_title)} (+${s.task_reward} 🌸)</div>
+              <div style="font-weight:700;color:var(--crimson-soft);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <span>${escapeHtml(s.task_title)} (+${s.task_reward})</span>
+                ${iconHtml('sakura', 'ico ico-xs')}
+              </div>
               <div style="font-size:12.5px;margin-top:4px;word-break:break-all;">Пруф: <strong>${escapeHtml(s.proof)}</strong></div>
               ${s.comment ? `<div class="muted" style="font-size:12px;">Комментарий: ${escapeHtml(s.comment)}</div>` : ''}
             </div>
@@ -711,8 +890,8 @@ function renderAdminSection(admin, tasks, isAdministrator) {
               ${
                 isPending
                   ? `<div style="display:flex;gap:6px;">
-                      <button type="button" class="btn btn-success btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review="approve">✅ Одобрить</button>
-                      <button type="button" class="btn btn-danger btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review="reject">❌ Отклонить</button>
+                      <button type="button" class="btn btn-success btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review="approve">${UI_SVG.check}<span>Одобрить</span></button>
+                      <button type="button" class="btn btn-danger btn-sm" data-action="review-sub" data-sub-id="${s.id}" data-review="reject">${UI_SVG.close}<span>Отклонить</span></button>
                      </div>`
                   : `<span class="status-pill ${s.status === 'approved' ? 'st-approved' : 'st-rejected'}">${
                       s.status === 'approved' ? 'Одобрено' : 'Отклонено'
@@ -728,22 +907,23 @@ function renderAdminSection(admin, tasks, isAdministrator) {
   const manageEl = document.getElementById('admin-tasks-manage');
   manageEl.innerHTML = tasks
     .map((t) => {
-      const metaParts = [CAT_LABELS[t.category] || t.category];
-      if (t.is_daily) metaParts.push('☀️ Ежедневное');
-      if (t.max_slots > 0) metaParts.push(`👥 ${t.occupied_slots}/${t.max_slots}`);
+      const cat = CAT_META[t.category] || { label: t.category };
+      const metaParts = [cat.label];
+      if (t.is_daily) metaParts.push('Ежедневное');
+      if (t.max_slots > 0) metaParts.push(`Мест: ${t.occupied_slots}/${t.max_slots}`);
       if (t.expires_at) {
-        metaParts.push(t.is_expired ? '⌛ Истекло' : `⏳ До ${new Date(t.expires_at).toLocaleString('ru-RU')}`);
+        metaParts.push(t.is_expired ? 'Истекло' : `До ${new Date(t.expires_at).toLocaleString('ru-RU')}`);
       }
       metaParts.push(t.is_active ? 'Активно' : 'Скрыто');
 
       return `
         <div class="list-item">
-          <div style="flex:1;min-width:180px;">
-            <strong>${escapeHtml(t.title)}</strong> <span style="color:var(--crimson-soft);">(+${t.reward} 🌸)</span>
+          <div style="flex:1;min-width:170px;">
+            <strong>${escapeHtml(t.title)}</strong> <span style="color:var(--crimson-soft);">(+${t.reward})</span>
             <div class="muted" style="font-size:11.5px;">${metaParts.join(' • ')}</div>
           </div>
           <div style="display:flex;gap:6px;">
-            <button type="button" class="btn btn-ghost btn-sm" data-action="edit-task" data-task-id="${t.id}" title="Редактировать">✏️</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="edit-task" data-task-id="${t.id}" title="Редактировать">${UI_SVG.edit}</button>
             <button type="button" class="btn btn-ghost btn-sm" data-action="toggle-task" data-task-id="${t.id}">${t.is_active ? 'Скрыть' : 'Включить'}</button>
           </div>
         </div>
@@ -760,10 +940,10 @@ function renderAdminSection(admin, tasks, isAdministrator) {
             <img src="${safeAvatarUrl(u.avatar_url)}" class="avatar-sm" alt="" />
             <div>
               <strong>${escapeHtml(u.global_name)}</strong>
-              <div class="muted" style="font-size:11px;">ID: ${u.discord_id} • ${u.xp} 🌸</div>
+              <div class="muted" style="font-size:11px;">ID: ${u.discord_id} • ${u.xp} Сакуры</div>
             </div>
           </div>
-          <span class="role-badge role-${u.role}">${ROLE_LABELS[u.role] || u.role}</span>
+          <span class="role-badge role-${u.role}">${roleBadgeHtml(u.role)}</span>
         </div>
       `
       )
@@ -784,6 +964,37 @@ function renderAdminSection(admin, tasks, isAdministrator) {
   }
 }
 
+// ==========================================
+// ICON PICKER & MODALS
+// ==========================================
+
+function renderIconPicker(selectedKey) {
+  const grid = document.getElementById('icon-picker-grid');
+  if (!grid) return;
+  const resolved = resolveIconKey(selectedKey);
+  document.getElementById('reward-icon').value = resolved;
+  const preview = document.getElementById('reward-modal-preview-ico');
+  if (preview) preview.src = `/static/assets/icons/${resolved}.png`;
+
+  grid.innerHTML = CUSTOM_ICONS.map(
+    (ic) => `
+      <button type="button" class="icon-pick-btn ${ic.key === resolved ? 'selected' : ''}" data-pick-icon="${ic.key}" title="${escapeAttr(ic.label)}">
+        <img src="/static/assets/icons/${ic.key}.png" alt="${escapeAttr(ic.label)}" />
+      </button>
+    `
+  ).join('');
+}
+
+function selectRewardIcon(key) {
+  const resolved = resolveIconKey(key);
+  document.getElementById('reward-icon').value = resolved;
+  const preview = document.getElementById('reward-modal-preview-ico');
+  if (preview) preview.src = `/static/assets/icons/${resolved}.png`;
+  document.querySelectorAll('#icon-picker-grid .icon-pick-btn').forEach((btn) => {
+    btn.classList.toggle('selected', btn.dataset.pickIcon === resolved);
+  });
+}
+
 function openModal(id) { document.getElementById(id)?.classList.add('open'); }
 function closeModal(id) { document.getElementById(id)?.classList.remove('open'); }
 
@@ -798,12 +1009,12 @@ function openAddRewardModal() {
   const lastXp = sorted.length ? Number(sorted[sorted.length - 1].required_xp) : 0;
 
   document.getElementById('reward-edit-tier').value = '';
-  document.getElementById('reward-modal-heading').textContent = `➕ Добавить уровень ${sorted.length + 1}`;
+  document.getElementById('reward-modal-heading').textContent = `Добавить уровень ${sorted.length + 1}`;
   document.getElementById('reward-title').value = '';
   document.getElementById('reward-desc').value = '';
-  document.getElementById('reward-icon').value = '🎁';
   document.getElementById('reward-xp').value = lastXp + 150;
   document.getElementById('reward-premium').checked = false;
+  renderIconPicker('chest');
   openModal('reward-modal');
 }
 
@@ -812,12 +1023,12 @@ function openEditRewardModal(tier) {
   if (!item) return;
 
   document.getElementById('reward-edit-tier').value = String(tier);
-  document.getElementById('reward-modal-heading').textContent = `✏️ Редактировать уровень ${tier}`;
+  document.getElementById('reward-modal-heading').textContent = `Редактировать уровень ${tier}`;
   document.getElementById('reward-title').value = item.title;
   document.getElementById('reward-desc').value = item.description;
-  document.getElementById('reward-icon').value = item.icon;
   document.getElementById('reward-xp').value = item.required_xp;
   document.getElementById('reward-premium').checked = Boolean(item.is_premium);
+  renderIconPicker(item.icon);
   openModal('reward-modal');
 }
 
@@ -827,7 +1038,7 @@ async function saveRewardTier(e) {
   const payload = {
     title: document.getElementById('reward-title').value.trim(),
     description: document.getElementById('reward-desc').value.trim(),
-    icon: document.getElementById('reward-icon').value.trim() || '🎁',
+    icon: resolveIconKey(document.getElementById('reward-icon').value),
     required_xp: Number(document.getElementById('reward-xp').value),
     is_premium: document.getElementById('reward-premium').checked,
   };
@@ -883,7 +1094,7 @@ async function claimReward(tier) {
   try {
     await api(`/api/rewards/${tier}/claim`, { method: 'POST' });
     if (petalBurstCallback) petalBurstCallback();
-    showToast(`Награда ${tier} уровня получена! 🌸`, 'success');
+    showToast(`Награда ${tier} уровня получена!`, 'success');
     await refreshState();
   } catch (err) {
     showToast(err.message, 'error');
@@ -894,7 +1105,7 @@ async function claimAllRewards() {
   try {
     const res = await api('/api/rewards/claim-all', { method: 'POST' });
     if (petalBurstCallback) petalBurstCallback();
-    showToast(`Получено наград: ${res.count}! 🌸`, 'success');
+    showToast(`Получено наград: ${res.count}!`, 'success');
     await refreshState();
   } catch (err) {
     showToast(err.message, 'error');
@@ -1078,6 +1289,10 @@ function filterTasks(cat) {
   updateCountdowns();
 }
 
+// ==========================================
+// HORIZONTAL TRACK WHEEL & DESKTOP DRAG-PAN (TOUCH USES NATIVE MOMENTUM)
+// ==========================================
+
 function setupBattlePassTrackScroll() {
   const viewport = document.getElementById('bp-track-viewport');
   if (!viewport) return;
@@ -1087,7 +1302,7 @@ function setupBattlePassTrackScroll() {
     (e) => {
       if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
         e.preventDefault();
-        viewport.scrollLeft += e.deltaY * 1.15;
+        viewport.scrollLeft += (e.deltaY * 1.15) / currentStageScale;
       }
     },
     { passive: false }
@@ -1101,7 +1316,7 @@ function setupBattlePassTrackScroll() {
     if (e.button !== 0) return;
     if (e.target.closest('button, input, [draggable="true"]')) return;
     isDown = true;
-    startX = e.pageX - viewport.offsetLeft;
+    startX = e.pageX;
     scrollStart = viewport.scrollLeft;
     viewport.classList.add('is-panning');
   });
@@ -1115,15 +1330,15 @@ function setupBattlePassTrackScroll() {
   viewport.addEventListener('mousemove', (e) => {
     if (!isDown) return;
     e.preventDefault();
-    const x = e.pageX - viewport.offsetLeft;
-    viewport.scrollLeft = scrollStart - (x - startX) * 1.25;
+    const dx = (e.pageX - startX) / currentStageScale;
+    viewport.scrollLeft = scrollStart - dx * 1.2;
   });
 
   document.getElementById('btn-scroll-left')?.addEventListener('click', () => {
-    viewport.scrollBy({ left: -460, behavior: 'smooth' });
+    viewport.scrollBy({ left: -450, behavior: 'smooth' });
   });
   document.getElementById('btn-scroll-right')?.addEventListener('click', () => {
-    viewport.scrollBy({ left: 460, behavior: 'smooth' });
+    viewport.scrollBy({ left: 450, behavior: 'smooth' });
   });
   document.getElementById('btn-jump-current')?.addEventListener('click', () => {
     scrollToCurrentTier(true);
@@ -1166,6 +1381,12 @@ function setupBattlePassTrackScroll() {
 }
 
 function bindAllEvents() {
+  window.addEventListener('resize', updateViewportScale);
+  window.addEventListener('orientationchange', () => setTimeout(updateViewportScale, 120));
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', updateViewportScale);
+  }
+
   document.querySelectorAll('.hud-nav .nav-pill').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
@@ -1189,12 +1410,6 @@ function bindAllEvents() {
   document.getElementById('new-task-duration')?.addEventListener('change', () => toggleCustomDuration('new'));
   document.getElementById('edit-task-duration')?.addEventListener('change', () => toggleCustomDuration('edit'));
 
-  document.querySelectorAll('#emoji-picker-row .emoji-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      document.getElementById('reward-icon').value = chip.dataset.emoji;
-    });
-  });
-
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
   });
@@ -1211,7 +1426,14 @@ function bindAllEvents() {
   document.getElementById('form-assign-role')?.addEventListener('submit', assignRole);
   document.getElementById('form-adjust-xp')?.addEventListener('submit', adjustXp);
 
+  // Delegated clicks for all dynamic elements & icon picker
   document.addEventListener('click', (e) => {
+    const pickBtn = e.target.closest('[data-pick-icon]');
+    if (pickBtn) {
+      selectRewardIcon(pickBtn.dataset.pickIcon);
+      return;
+    }
+
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
@@ -1265,23 +1487,24 @@ function initSakuraCanvas() {
   const makePetal = (randomY = true) => ({
     x: Math.random() * w,
     y: randomY ? Math.random() * h : -20,
-    size: Math.random() * 5 + 3.5,
-    speedY: Math.random() * 0.9 + 0.35,
-    speedX: Math.random() * 0.6 - 0.15,
+    size: Math.random() * 4.8 + 3.2,
+    speedY: Math.random() * 0.85 + 0.32,
+    speedX: Math.random() * 0.55 - 0.15,
     angle: Math.random() * Math.PI * 2,
-    spin: (Math.random() - 0.5) * 0.035,
+    spin: (Math.random() - 0.5) * 0.032,
     sway: Math.random() * 1.4,
-    alpha: Math.random() * 0.45 + 0.35,
+    alpha: Math.random() * 0.42 + 0.34,
     color: colors[Math.floor(Math.random() * colors.length)],
     burst: false,
   });
 
-  const petals = Array.from({ length: 34 }, () => makePetal(true));
+  const petalCount = window.innerWidth < 768 ? 18 : 30;
+  const petals = Array.from({ length: petalCount }, () => makePetal(true));
 
   petalBurstCallback = () => {
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 22; i++) {
       const p = makePetal(false);
-      p.x = w * 0.5 + (Math.random() - 0.5) * 260;
+      p.x = w * 0.5 + (Math.random() - 0.5) * 220;
       p.y = h * 0.45 + (Math.random() - 0.5) * 80;
       p.speedX = (Math.random() - 0.5) * 5;
       p.speedY = Math.random() * -3.5 - 0.8;
@@ -1334,6 +1557,7 @@ function initSakuraCanvas() {
 }
 
 async function init() {
+  updateViewportScale();
   bindAllEvents();
   initSakuraCanvas();
   startCountdownLoop();

@@ -230,7 +230,7 @@ async def exchange_activity_token(payload: ActivityTokenRequest):
 
     role_label = ROLE_DISPLAY.get(user["role"], user["role"])
     await send_discord_webhook(
-        "🌸 Вход в Hanami Activity",
+        "Вход в Hanami Activity",
         f"**{user['global_name']}** (`{user['username']}`, ID: `{discord_id}`) открыл Баттл-пасс с ролью **{role_label}**.",
         color=0xE6193C,
     )

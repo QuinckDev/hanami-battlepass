@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="3.0.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -346,14 +346,14 @@ async def submit_task(task_id: int, payload: SubmitTaskRequest, user: dict = Dep
             db,
             user["discord_id"],
             "TASK_SUBMITTED",
-            f"Отправлен отчёт по заданию «{task['title']}» (+{task['reward']} 🌸)",
+            f"Отправлен отчёт по заданию «{task['title']}» (+{task['reward']} Сакуры)",
         )
         await db.commit()
 
         await send_discord_webhook(
-            "📩 Новая заявка на проверку!",
+            "Новая заявка на проверку!",
             f"**Модератор:** <@{user['discord_id']}> (`{user['global_name']}`)\n"
-            f"**Задание:** {task['title']} (**+{task['reward']} 🌸**)\n"
+            f"**Задание:** {task['title']} (**+{task['reward']} Сакуры**)\n"
             f"**Доказательство:** {payload.proof.strip()}",
             color=0xFFD166,
         )
@@ -373,7 +373,7 @@ async def claim_reward(tier: int, user: dict = Depends(get_current_user)):
 
         required_xp = int(reward["required_xp"])
         if int(user["xp"]) < required_xp:
-            raise HTTPException(status_code=400, detail=f"Недостаточно Сакуры (нужно {required_xp} 🌸)")
+            raise HTTPException(status_code=400, detail=f"Недостаточно Сакуры (нужно {required_xp})")
 
         claimed = json.loads(user["claimed_tiers"] or "[]")
         if tier in claimed:
@@ -394,7 +394,7 @@ async def claim_reward(tier: int, user: dict = Depends(get_current_user)):
         await db.commit()
 
         await send_discord_webhook(
-            "🎁 Получена награда Баттл-пасса",
+            "Получена награда Баттл-пасса",
             f"<@{user['discord_id']}> забрал награду **{tier} уровня** — **{reward['title']}** ({reward['description']}).",
             color=0xE6193C,
         )
@@ -436,7 +436,7 @@ async def claim_all_rewards(user: dict = Depends(get_current_user)):
         await db.commit()
 
         await send_discord_webhook(
-            "🎁 Забраны награды Баттл-пасса",
+            "Забраны награды Баттл-пасса",
             f"<@{user['discord_id']}> забрал сразу **{len(newly_claimed)}** нагр.: {titles}.",
             color=0xE6193C,
         )
@@ -494,11 +494,11 @@ async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, curat
                 db,
                 curator["discord_id"],
                 "SUBMISSION_APPROVED",
-                f"Одобрена заявка #{sub_id} для {sub['user_discord_id']} (+{sub['task_reward']} 🌸 за «{sub['task_title']}»)",
+                f"Одобрена заявка #{sub_id} для {sub['user_discord_id']} (+{sub['task_reward']} Сакуры за «{sub['task_title']}»)",
             )
             await send_discord_webhook(
-                "✅ Заявка одобрена!",
-                f"<@{sub['user_discord_id']}> получил **+{sub['task_reward']} 🌸** за задание «{sub['task_title']}».\n"
+                "Заявка одобрена!",
+                f"<@{sub['user_discord_id']}> получил **+{sub['task_reward']} Сакуры** за задание «{sub['task_title']}».\n"
                 f"**Проверил:** <@{curator['discord_id']}>",
                 color=0x38E59A,
             )
@@ -510,7 +510,7 @@ async def review_submission(sub_id: int, payload: ReviewSubmissionRequest, curat
                 f"Отклонена заявка #{sub_id} для {sub['user_discord_id']} («{sub['task_title']}»)",
             )
             await send_discord_webhook(
-                "❌ Заявка отклонена",
+                "Заявка отклонена",
                 f"Заявка <@{sub['user_discord_id']}> по заданию «{sub['task_title']}» отклонена.\n"
                 f"**Причина:** {payload.review_note.strip() or 'Не указана'}\n"
                 f"**Проверил:** <@{curator['discord_id']}>",
@@ -579,13 +579,13 @@ async def create_task(payload: TaskPayload, curator: dict = Depends(require_cura
             db,
             curator["discord_id"],
             "TASK_CREATED",
-            f"Добавлено задание «{payload.title.strip()}» (+{payload.reward} 🌸){extra_str}",
+            f"Добавлено задание «{payload.title.strip()}» (+{payload.reward} Сакуры){extra_str}",
         )
         await db.commit()
 
         await send_discord_webhook(
-            "🆕 Новое задание в Баттл-пассе!",
-            f"**{payload.title.strip()}** (+{payload.reward} 🌸){extra_str}\n"
+            "Новое задание в Баттл-пассе!",
+            f"**{payload.title.strip()}** (+{payload.reward} Сакуры){extra_str}\n"
             f"{payload.description.strip()}",
             color=0xE6193C,
         )
@@ -664,14 +664,14 @@ async def toggle_task(task_id: int, curator: dict = Depends(require_curator)):
 
 
 # ==========================================
-# BATTLE PASS REWARDS MANAGEMENT
+# BATTLE PASS REWARDS MANAGEMENT (Custom Icon Keys up to 40 chars)
 # ==========================================
 
 
 class RewardPayload(BaseModel):
     title: str = Field(..., min_length=2, max_length=100)
     description: str = Field(..., min_length=2, max_length=300)
-    icon: str = Field(default="🎁", min_length=1, max_length=8)
+    icon: str = Field(default="chest", min_length=1, max_length=40)
     required_xp: int = Field(..., ge=0, le=1000000)
     is_premium: bool = False
 
@@ -693,7 +693,7 @@ async def add_reward_tier(payload: RewardPayload, curator: dict = Depends(requir
                 next_tier,
                 payload.title.strip(),
                 payload.description.strip(),
-                payload.icon.strip() or "🎁",
+                payload.icon.strip() or "chest",
                 payload.required_xp,
                 1 if payload.is_premium else 0,
             ),
@@ -702,7 +702,7 @@ async def add_reward_tier(payload: RewardPayload, curator: dict = Depends(requir
             db,
             curator["discord_id"],
             "REWARD_ADDED",
-            f"Добавлен уровень {next_tier} («{payload.title.strip()}», цена: {payload.required_xp} 🌸)",
+            f"Добавлен уровень {next_tier} («{payload.title.strip()}», цена: {payload.required_xp} Сакуры)",
         )
         await db.commit()
         return {"ok": True, "tier": next_tier}
@@ -728,7 +728,7 @@ async def update_reward_tier(tier: int, payload: RewardPayload, curator: dict = 
             (
                 payload.title.strip(),
                 payload.description.strip(),
-                payload.icon.strip() or "🎁",
+                payload.icon.strip() or "chest",
                 payload.required_xp,
                 1 if payload.is_premium else 0,
                 tier,
@@ -738,7 +738,7 @@ async def update_reward_tier(tier: int, payload: RewardPayload, curator: dict = 
             db,
             curator["discord_id"],
             "REWARD_UPDATED",
-            f"Изменён уровень {tier}: «{payload.title.strip()}» ({payload.required_xp} 🌸)",
+            f"Изменён уровень {tier}: «{payload.title.strip()}» ({payload.required_xp} Сакуры)",
         )
         await db.commit()
         return {"ok": True}
@@ -891,7 +891,7 @@ async def assign_role(payload: AssignRoleRequest, administrator: dict = Depends(
         await db.commit()
 
         await send_discord_webhook(
-            "👑 Изменение прав доступа",
+            "Изменение прав доступа",
             f"Administrator <@{administrator['discord_id']}> назначил <@{payload.discord_id}> (`{target_name}`) роль **{role_label}**.",
             color=0xE6193C,
         )
@@ -922,7 +922,7 @@ async def adjust_xp(payload: AdjustXpRequest, administrator: dict = Depends(requ
             db,
             administrator["discord_id"],
             "XP_ADJUSTED",
-            f"{sign}{payload.delta} 🌸 для {target['global_name']} ({payload.discord_id}). Причина: {payload.reason}",
+            f"{sign}{payload.delta} Сакуры для {target['global_name']} ({payload.discord_id}). Причина: {payload.reason}",
         )
         await db.commit()
         return {"ok": True, "new_xp": new_xp}
