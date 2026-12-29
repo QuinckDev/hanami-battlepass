@@ -17,8 +17,10 @@ let autoRefreshPending = false;
 let hasAutoScrolledTrack = false;
 let petalBurstCallback = null;
 let currentStageScale = 1;
+let bpTrackScale = 1;
+let bpResizeObserver = null;
 
-const ICON_VERSION = '3.5';
+const ICON_VERSION = '3.8';
 
 const ICON_LABELS = {
   // Призовые медальоны
@@ -39,6 +41,7 @@ const ICON_LABELS = {
   prize_crown_role: 'Кастомная роль',
   prize_blessed: 'Роль Blessed',
   prize_master_shield: 'Роль Master',
+  prize_rebrand: 'Ребрендинг комнаты',
   // Иконки активности и интерфейса (единый стиль)
   ui_sakura: 'Сакура Hanami',
   ui_chest: 'Сундук Ханами',
@@ -70,6 +73,7 @@ const DEFAULT_ICON_KEYS = [
   'prize_crown_role',
   'prize_blessed',
   'prize_master_shield',
+  'prize_rebrand',
   'ui_sakura',
   'ui_chest',
   'ui_trophy',
@@ -269,21 +273,23 @@ function updateViewportScale() {
   const isPortraitMobile = vh > vw && vw <= 760;
 
   if (isPortraitMobile) {
-    // Portrait iPhone / Android: native 1:1 touch layout with bottom nav dock
+    // Portrait iPhone / Android: native touch layout with bottom nav dock + dynamic card fit
     currentStageScale = 1;
     document.body.classList.add('is-mobile-portrait');
     document.body.classList.remove('is-pip');
     stage.style.width = `${vw}px`;
     stage.style.height = `${vh}px`;
     stage.style.transform = 'none';
+    scheduleFitBattlePassTrack();
     return;
   }
 
   document.body.classList.remove('is-mobile-portrait');
 
   // Landscape (Desktop Fullscreen, Non-Fullscreen Discord, PiP Mini-Window, or Landscape Phone)
-  const baseW = isTouch ? 980 : 1140;
-  const baseH = isTouch ? 540 : 640;
+  // Tall enough logical height (750px) so header + season bar + admin hint + full cards + rail always fit cleanly
+  const baseW = isTouch ? 1040 : 1220;
+  const baseH = isTouch ? 660 : 750;
   const rawScale = Math.min(1, vw / baseW, vh / baseH);
   const scale = Math.max(0.22, Number(rawScale.toFixed(4)));
   currentStageScale = scale;
@@ -299,6 +305,51 @@ function updateViewportScale() {
     stage.style.height = '100%';
     stage.style.transform = 'none';
   }
+  scheduleFitBattlePassTrack();
+}
+
+function fitBattlePassTrack() {
+  const viewport = document.getElementById('bp-track-viewport');
+  const fit = document.getElementById('bp-track-fit');
+  const road = document.getElementById('bp-track-road');
+  if (!viewport || !fit || !road) return;
+
+  const vpStyle = window.getComputedStyle(viewport);
+  const padTop = parseFloat(vpStyle.paddingTop) || 0;
+  const padBottom = parseFloat(vpStyle.paddingBottom) || 0;
+  const availH = viewport.clientHeight - padTop - padBottom - 8;
+  if (availH <= 40) return;
+
+  // Measure unscaled natural dimensions of the road
+  road.style.transform = 'none';
+  fit.style.width = 'auto';
+  fit.style.height = 'auto';
+
+  const naturalW = road.scrollWidth;
+  const naturalH = road.scrollHeight;
+  if (!naturalW || !naturalH) return;
+
+  const scale = naturalH > availH ? Math.max(0.45, Math.min(1, Number((availH / naturalH).toFixed(4)))) : 1;
+  bpTrackScale = scale;
+
+  if (scale < 0.995) {
+    road.style.transform = `scale(${scale})`;
+    fit.style.width = `${Math.ceil(naturalW * scale)}px`;
+    fit.style.height = `${Math.ceil(naturalH * scale)}px`;
+  } else {
+    road.style.transform = 'none';
+    fit.style.width = `${naturalW}px`;
+    fit.style.height = `${naturalH}px`;
+  }
+}
+
+let _fitTrackRaf = null;
+function scheduleFitBattlePassTrack() {
+  if (_fitTrackRaf) cancelAnimationFrame(_fitTrackRaf);
+  _fitTrackRaf = requestAnimationFrame(() => {
+    _fitTrackRaf = null;
+    fitBattlePassTrack();
+  });
 }
 
 function showToast(msg, type = 'info') {
@@ -533,7 +584,11 @@ function switchTab(tab) {
     btn.classList.toggle('active', btn.dataset.tab === tab);
   });
   if (tab === 'bp') {
-    setTimeout(() => scrollToCurrentTier(false), 60);
+    scheduleFitBattlePassTrack();
+    setTimeout(() => {
+      fitBattlePassTrack();
+      scrollToCurrentTier(false);
+    }, 60);
   }
 }
 
@@ -779,6 +834,7 @@ function renderBattlePassRoad(sortedRewards, user, isCuratorOrAdmin) {
     : '';
 
   road.innerHTML = cardsHtml + addColHtml;
+  scheduleFitBattlePassTrack();
 }
 
 function scrollToCurrentTier(smooth = true) {
@@ -795,7 +851,9 @@ function scrollToCurrentTier(smooth = true) {
 
   const col = viewport.querySelector(`[data-tier-col="${target.tier}"]`);
   if (!col) return;
-  const targetLeft = col.offsetLeft - viewport.clientWidth / 2 + col.clientWidth / 2;
+  const scaledLeft = col.offsetLeft * bpTrackScale;
+  const scaledWidth = col.clientWidth * bpTrackScale;
+  const targetLeft = scaledLeft - viewport.clientWidth / 2 + scaledWidth / 2;
   viewport.scrollTo({
     left: Math.max(0, targetLeft),
     behavior: smooth ? 'smooth' : 'auto',
@@ -1652,6 +1710,11 @@ function filterTasks(cat) {
 function setupBattlePassTrackScroll() {
   const viewport = document.getElementById('bp-track-viewport');
   if (!viewport) return;
+
+  if (typeof ResizeObserver !== 'undefined' && !bpResizeObserver) {
+    bpResizeObserver = new ResizeObserver(() => scheduleFitBattlePassTrack());
+    bpResizeObserver.observe(viewport);
+  }
 
   viewport.addEventListener(
     'wheel',

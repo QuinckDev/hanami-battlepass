@@ -51,7 +51,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Hanami Moderation Battle Pass", version="3.6.0", lifespan=lifespan)
+app = FastAPI(title="Hanami Moderation Battle Pass", version="3.8.0", lifespan=lifespan)
 app.include_router(auth_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
